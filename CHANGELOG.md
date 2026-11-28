@@ -12,6 +12,21 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+## [5.6.1] - 2026-11-28
+
+### Fixed
+
+- `aiuse sync-cookies`: avoid Linux `mypy` `[unreachable]` errors on the macOS
+  platform guards (`_is_macos()`), reject symlinks and oversized files during
+  `ingest` without following or clobbering link targets, catch `OSError` when
+  overwriting read-only drop files before unlinking, use per-PID temp files in
+  `_record_status`, clean up remote temp files when `ssh` push fails, skip
+  expired or control-character Grok cookies during Chrome extraction, tighten
+  `validate_payload` for `WorkosCursorSessionToken=` and `sso=`/`sso-rw=`, and
+  handle missing expiry or corrupted status JSON cleanly in `status`.
+- Format `docs/sync-cookies.md` with Prettier and document `sync-cookies` in
+  `aiuse --help`, `README.md`, `docs/index.md`, and `docs/agent-doc-map.md`.
+
 ## [5.6.0] - 2026-11-28
 
 ### Added
@@ -753,7 +768,8 @@ monthly_spend_limit = 100`). Anchors the spend meter in the `MONTH` column
   hydration expires, and `watch` survives a `brew upgrade`.
 
 [5.1.3]: https://github.com/djbclark/aiuse/compare/v5.1.2...v5.1.3
-[Unreleased]: https://github.com/djbclark/aiuse/compare/v5.6.0...HEAD
+[Unreleased]: https://github.com/djbclark/aiuse/compare/v5.6.1...HEAD
+[5.6.1]: https://github.com/djbclark/aiuse/compare/v5.6.0...v5.6.1
 [5.6.0]: https://github.com/djbclark/aiuse/compare/v5.5.0...v5.6.0
 [5.5.0]: https://github.com/djbclark/aiuse/compare/v5.4.1...v5.5.0
 [5.4.1]: https://github.com/djbclark/aiuse/compare/v5.4.0...v5.4.1

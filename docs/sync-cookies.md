@@ -12,10 +12,10 @@ Box:  aiuse sync-cookies ingest                       # apply + shred (also runs
 Box:  aiuse sync-cookies status                       # when applied, when it expires
 ```
 
-| Provider | Source on the Mac | Lifetime |
-| --- | --- | --- |
-| cursor | `cursor-access-token` in the login Keychain (written by `cursor-agent`), sent as `WorkosCursorSessionToken=<user>%3A%3A<jwt>` | JWT `exp`, about 60 days; refreshed by cursor-agent on the Mac |
-| grok | `sso`/`sso-rw` cookies for grok.com from Chrome (needs the `chrome-refresh` extra); `--grok-profile` pins a profile, default is the longest-lived session | cookie expiry, months |
+| Provider | Source on the Mac                                                                                                                                         | Lifetime                                                       |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| cursor   | `cursor-access-token` in the login Keychain (written by `cursor-agent`), sent as `WorkosCursorSessionToken=<user>%3A%3A<jwt>`                             | JWT `exp`, about 60 days; refreshed by cursor-agent on the Mac |
+| grok     | `sso`/`sso-rw` cookies for grok.com from Chrome (needs the `chrome-refresh` extra); `--grok-profile` pins a profile, default is the longest-lived session | cookie expiry, months                                          |
 
 Cookie values never appear in argv, logs, or output. The drop file is `0660`,
 atomically renamed, and shredded by ingest. Setup on the box: run

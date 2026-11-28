@@ -43,7 +43,12 @@ _CHROME_ROOT = Path.home() / "Library/Application Support/Google/Chrome"
 _CURSOR_KEYCHAIN_SERVICE = "cursor-access-token"
 _HEADER_RE = re.compile(r"^[\x21-\x7e ]+$")  # printable ASCII, no CR/LF/tab
 _MAX_HEADER = 16384
+_MAX_DROP_BYTES = 65536
 _SSH_TIMEOUT_S = 60.0
+
+
+def _is_macos() -> bool:
+    return sys.platform == "darwin"
 
 
 class CookieSyncError(Exception):
@@ -102,7 +107,7 @@ def cursor_cookie_from_token(token: str, *, now: float | None = None) -> tuple[s
 
 
 def extract_cursor() -> dict[str, Any]:
-    if sys.platform != "darwin":
+    if not _is_macos():
         raise CookieSyncError("cursor extraction needs the macOS Keychain (run this on the Mac)")
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv
@@ -138,8 +143,9 @@ def _chrome_cookie_file(profile: str) -> Path | None:
     return None
 
 
-def grok_header_from_jar(jar: Any) -> tuple[str, float | None] | None:
+def grok_header_from_jar(jar: Any, *, now: float | None = None) -> tuple[str, float | None] | None:
     """Join grok.com cookies; require ``sso``/``sso-rw``.  Returns (header, earliest sso expiry)."""
+    cutoff = (now if now is not None else time.time()) + 60
     pairs: list[str] = []
     seen: set[str] = set()
     names: set[str] = set()
@@ -148,14 +154,19 @@ def grok_header_from_jar(jar: Any) -> tuple[str, float | None] | None:
         domain = (item.domain or "").lstrip(".").lower()
         if domain != "grok.com" and not domain.endswith(".grok.com"):
             continue
+        if item.expires is not None and item.expires > 0 and item.expires < cutoff:
+            continue
         value = item.value or ""
         if not value or any(c in value for c in "\r\n;") or any(c in item.name for c in "\r\n;="):
+            continue
+        pair = f"{item.name}={value}"
+        if not _HEADER_RE.match(pair):
             continue
         if item.name in seen:
             continue
         seen.add(item.name)
         names.add(item.name)
-        pairs.append(f"{item.name}={value}")
+        pairs.append(pair)
         if item.name in ("sso", "sso-rw") and item.expires:
             sso_exp.append(float(item.expires))
     if not ({"sso", "sso-rw"} & names):
@@ -164,7 +175,7 @@ def grok_header_from_jar(jar: Any) -> tuple[str, float | None] | None:
 
 
 def extract_grok(profile: str | None = None) -> dict[str, Any]:
-    if sys.platform != "darwin":
+    if not _is_macos():
         raise CookieSyncError("grok extraction reads Chrome on the Mac (run this on the Mac)")
     try:
         import browser_cookie3
@@ -203,9 +214,13 @@ def validate_payload(data: Any) -> dict[str, Any]:
     header = data.get("cookie_header")
     if not isinstance(header, str) or not header or len(header) > _MAX_HEADER or not _HEADER_RE.match(header):
         raise CookieSyncError("invalid cookie header")
-    if data["provider"] == "cursor" and not header.startswith("WorkosCursorSessionToken="):
+    if data["provider"] == "cursor" and not (
+        header.startswith("WorkosCursorSessionToken=") and len(header) > len("WorkosCursorSessionToken=")
+    ):
         raise CookieSyncError("cursor payload is not a WorkosCursorSessionToken cookie")
-    if data["provider"] == "grok" and "sso" not in header:
+    if data["provider"] == "grok" and not any(
+        part.strip().startswith(("sso=", "sso-rw=")) for part in header.split(";")
+    ):
         raise CookieSyncError("grok payload has no sso cookie")
     return data
 
@@ -230,9 +245,11 @@ def remote_write_command(directory: str, provider: str) -> str:
     """Shell snippet run on the box: stdin -> atomic 0660 file in the drop dir."""
     if provider not in PROVIDERS:
         raise CookieSyncError("unsupported provider")
+    if not directory or "\n" in directory or "\r" in directory:
+        raise CookieSyncError("invalid remote drop directory")
     tmp = shlex.quote(f"{directory}/.{provider}.tmp")
     final = shlex.quote(f"{directory}/{provider}.json")
-    return f"umask 007 && cat > {tmp} && mv -f {tmp} {final}"
+    return f"umask 007 && cat > {tmp} && mv -f {tmp} {final} || {{ rm -f {tmp}; exit 1; }}"
 
 
 def push_payload(payload: dict[str, Any], *, host: str, directory: str, ssh: str = "ssh") -> None:
@@ -295,11 +312,16 @@ def _codexbar_bin() -> str:
 
 
 def _shred(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink(missing_ok=True)
+        return
     if shutil.which("shred"):
         subprocess.run(["shred", "-u", str(path)], check=False, capture_output=True)  # noqa: S603,S607
     if path.exists():
         try:
             path.write_bytes(b"\0" * max(1, path.stat().st_size))
+        except OSError:
+            pass
         finally:
             path.unlink(missing_ok=True)
 
@@ -307,16 +329,21 @@ def _shred(path: Path) -> None:
 def _record_status(provider: str, entry: dict[str, Any]) -> None:
     path = status_path()
     try:
-        current = json.loads(path.read_text()) if path.exists() else {}
+        loaded = json.loads(path.read_text()) if path.exists() else {}
     except (OSError, json.JSONDecodeError):
-        current = {}
+        loaded = {}
+    current = loaded if isinstance(loaded, dict) else {}
     current[provider] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump(current, fh, indent=2)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(current, fh, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def apply_cookie(provider: str, header: str, *, codexbar: str | None = None, timeout: float = 30.0) -> None:
@@ -340,9 +367,17 @@ def ingest(directory: Path | None = None, *, codexbar: str | None = None) -> dic
         return results
     for provider in PROVIDERS:
         path = d / f"{provider}.json"
+        if not path.exists() and not path.is_symlink():
+            continue
+        if path.is_symlink():
+            results[provider] = "failed: CookieSyncError: refusing to read symlink"
+            _shred(path)
+            continue
         if not path.is_file():
             continue
         try:
+            if path.stat().st_size > _MAX_DROP_BYTES:
+                raise CookieSyncError("drop file exceeds maximum allowed size")
             payload = validate_payload(json.loads(path.read_text()))
             if payload["provider"] != provider:
                 raise CookieSyncError("payload provider does not match file name")
@@ -392,11 +427,18 @@ def run_status(_args: argparse.Namespace) -> int:
     if not path.exists():
         print("no cookie sync recorded yet")
         return 0
-    data = json.loads(path.read_text())
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"could not read cookie sync status ({exc.__class__.__name__})", file=sys.stderr)
+        return 1
+    if not isinstance(data, dict):
+        print("cookie sync status file is malformed", file=sys.stderr)
+        return 1
     now = time.time()
     for provider in PROVIDERS:
         entry = data.get(provider)
-        if not entry:
+        if not isinstance(entry, dict):
             print(f"{provider}: never synced")
             continue
         exp = entry.get("expires_at")
@@ -407,7 +449,9 @@ def run_status(_args: argparse.Namespace) -> int:
                 left = f", {secs / 86400:.1f} days left" if secs > 0 else ", EXPIRED"
             except ValueError:
                 pass
-        print(f"{provider}: applied {entry.get('applied_at')} from {entry.get('source')}, expires {exp}{left}")
+        print(
+            f"{provider}: applied {entry.get('applied_at')} from {entry.get('source')}, expires {exp or 'unknown'}{left}"
+        )
     return 0
 
 

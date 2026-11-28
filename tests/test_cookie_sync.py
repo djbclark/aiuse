@@ -78,18 +78,76 @@ def test_validate_payload_rejects_bad_input():
         {**good, "cookie_header": "sso=a\r\nX: y"},
         {**good, "cookie_header": ""},
         {**good, "provider": "cursor"},
+        {**good, "provider": "cursor", "cookie_header": "WorkosCursorSessionToken="},
         {**good, "cookie_header": "foo=bar"},
+        {**good, "cookie_header": "my_sso=1"},
+        {**good, "cookie_header": "foo=sso"},
     ):
         with pytest.raises(cs.CookieSyncError):
             cs.validate_payload(bad)
+
+
+def test_grok_header_skips_expired_and_control_char_cookies():
+    jar = CookieJar()
+    jar.set_cookie(_cookie("sso", "expired", ".grok.com", 1000))
+    jar.set_cookie(_cookie("sso-rw", "tab\tbad", ".grok.com", 2000000000))
+    assert cs.grok_header_from_jar(jar, now=2000.0) is None
 
 
 def test_remote_command_is_quoted_and_provider_restricted():
     cmd = cs.remote_write_command("/var/lib/my drop", "cursor")
     assert "'/var/lib/my drop/cursor.json'" in cmd
     assert cmd.startswith("umask 007 && cat > ")
+    assert "rm -f '/var/lib/my drop/.cursor.tmp'" in cmd
     with pytest.raises(cs.CookieSyncError):
         cs.remote_write_command("/x", "../etc")
+    with pytest.raises(cs.CookieSyncError):
+        cs.remote_write_command("", "cursor")
+    with pytest.raises(cs.CookieSyncError):
+        cs.remote_write_command("/x\n/y", "cursor")
+
+
+def test_macos_platform_guards(monkeypatch):
+    monkeypatch.setattr(cs, "_is_macos", lambda: False)
+    with pytest.raises(cs.CookieSyncError, match="macOS Keychain"):
+        cs.extract_cursor()
+    with pytest.raises(cs.CookieSyncError, match="Chrome on the Mac"):
+        cs.extract_grok()
+
+
+def test_ingest_rejects_symlink_and_oversized_drop(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    drop = tmp_path / "drop"
+    drop.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me intact")
+    (drop / "grok.json").symlink_to(victim)
+    (drop / "cursor.json").write_text("x" * (cs._MAX_DROP_BYTES + 1))
+
+    results = cs.ingest(drop)
+
+    assert "symlink" in results["grok"]
+    assert victim.read_text() == "keep me intact"
+    assert not (drop / "grok.json").is_symlink()
+    assert "maximum allowed size" in results["cursor"]
+    assert not (drop / "cursor.json").exists()
+
+
+def test_run_status_handles_unknown_expiry_and_corrupt_file(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    path = cs.status_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({"grok": {"applied_at": "2026-11-28T00:00:00Z", "expires_at": None, "source": "chrome"}})
+    )
+    assert cs.run_sync_cookies_command(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "grok: applied 2026-11-28T00:00:00Z from chrome, expires unknown" in out
+    assert "cursor: never synced" in out
+
+    path.write_text("{corrupt")
+    assert cs.run_sync_cookies_command(["status"]) == 1
+    assert "could not read cookie sync status" in capsys.readouterr().err
 
 
 def test_ingest_applies_via_stdin_shreds_and_records_status(tmp_path: Path, monkeypatch):
