@@ -475,8 +475,8 @@ POOL_SCOPE_LABELS = {
     "claude_gpt": "claude/gpt",
     "omp_claude": "—",
     "omp_openai": "openai-api",
-    "pi_codex_api": "—",
-    "codex_openai_api": "openai-api",
+    "pi_codex_api": "org-payg",
+    "codex_openai_api": "api-credits",
     "cursor_total": "total",
     "cursor_third_party": "3rd-party",
     "cursor_auto": "auto",
@@ -517,8 +517,8 @@ def matrix_pool_scope(
     is the ceiling scope, and only for Cursor — other vendors' first rate slot
     is not a total row.
     """
-    if provider is not None and canonical_provider(provider) == "pi":
-        return "—"
+    if provider is not None and canonical_provider(provider) == "pi" and not pool_id:
+        return "org-payg"
     if not pool_id and provider is not None and canonical_provider(provider) == "omp":
         return "—"
     if not pool_id and provider is not None and canonical_provider(provider) == "codex":

@@ -1118,7 +1118,11 @@ def _services_needing_scope(rows: list[_MatrixRow]) -> set[str]:
     by_service: dict[str, set[str]] = {}
     for row in rows:
         by_service.setdefault(row.service, set()).add(row.scope)
-    return {service for service, scopes in by_service.items() if len(scopes) > 1}
+    # The OpenAI funding meters (Codex prepaid credits, org PAYG spend) share
+    # no service name with each other, so a plain "more than one scope" test
+    # hides the label that tells them apart. Always show those scopes.
+    funding = {"api-credits", "org-payg"}
+    return {service for service, scopes in by_service.items() if len(scopes) > 1 or scopes & funding}
 
 
 def _services_needing_account(rows: list[_MatrixRow]) -> set[str]:

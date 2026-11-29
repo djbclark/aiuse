@@ -407,12 +407,12 @@ def test_codex_openai_api_row_hides_reset_credits_and_explains_no_reset():
     rows = _build_matrix_rows([], snap, {})
     by_scope = {row.scope: row for row in rows}
     assert by_scope["codex"].tail_note == "3 reset credits"
-    assert by_scope["openai-api"].tail_note is None
-    assert by_scope["openai-api"].note == "↓ 0 credits · prepaid (no reset)"
+    assert by_scope["api-credits"].tail_note is None
+    assert by_scope["api-credits"].note == "↓ 0 credits · prepaid (no reset)"
 
     text = render_clock_matrix([], snapshot=snap, color=False, width=200)
-    api_line = _row_line(text, "openai-api")
-    sub_line = next(line for line in text.splitlines() if "openai" in line and "openai-api" not in line)
+    api_line = _row_line(text, "api-credits")
+    sub_line = next(line for line in text.splitlines() if "openai" in line and "api-credits" not in line)
     assert "3 reset credits" in sub_line
     assert "3 reset credits" not in api_line
     assert "* [↓ 0 credits · prepaid (no reset)]" in api_line
