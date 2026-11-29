@@ -198,7 +198,7 @@ unbroken until Schema 2.0.
 - **`semantics` taxonomy metadata:** `semantics.taxonomy_version = "1.6"`,
   `semantics.provider_to_vendor`, and `semantics.pool_id_map`.
 - **`monthly_price` & `headroom_usd`** (`float`, optional): when `[plans]` is configured (including per-account overrides and active `starts_at`/`ends_at` `phases`), emitted on `accounts[]` (`monthly_price`) and `--available` / `pool_entries` (`monthly_price` and `headroom_usd` for the binding window).
-- **Display `POOL` / `SCOPE` alignment:** `antigravity` spells out `antigravity` (instead of `agy`); `codex` displays `POOL=openai`, `SCOPE=codex`; `pi` displays `POOL=openai-api`, `SCOPE=—`; `omp` displays `POOL=claude-api`, `SCOPE=—` (`omp_agent_db` is deprecated and disabled by default).
+- **Display `POOL` / `SCOPE` alignment:** `antigravity` spells out `antigravity` (instead of `agy`); `codex` displays `POOL=openai`, `SCOPE=codex` for the subscription and `SCOPE=api-credits` for the Codex CLI prepaid credit balance; `pi` displays `POOL=openai-api`, `SCOPE=org-payg`; `omp` displays `POOL=claude-api`, `SCOPE=—` (`omp_agent_db` is deprecated and disabled by default).
 
 ## What's new in schema 1.5 (2026-10-31)
 
@@ -560,8 +560,9 @@ exhausted`, `reading frozen`, `no reading` or `not usable`. The other Claude
   to `pi`. At introduction (2026-11-03), the board showed display `pi` with
   `SCOPE` `codex-api` (internal pool key `pi_codex_api`) and `omp` with
   `SCOPE` `claude-api` (JSON `pool_family` `claude`); since Schema 1.6 (see
-  above), `pi` displays `POOL=openai-api, SCOPE=—` and `omp` displays
-  `POOL=claude-api, SCOPE=—`.
+  above), `pi` displays `POOL=openai-api, SCOPE=org-payg` (the organization
+  spend meter) and `omp` displays `POOL=claude-api, SCOPE=—`. The Codex CLI
+  prepaid credit balance is a separate row, `POOL=openai, SCOPE=api-credits`.
 - A pay-as-you-go `pi` meter (`billing_kind: "payg_api"`, no windows) now carries
   `spent_usd` (the organization's API spend) and `usage_credits.used`;
   `balance_usd` stays null until the operator records a verified grant.
