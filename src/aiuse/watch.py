@@ -207,7 +207,11 @@ def all_providers_config(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def collect_watch_frame(
-    config: dict[str, Any], *, max_age: float | None = None, persist: bool | None = None
+    config: dict[str, Any],
+    *,
+    max_age: float | None = None,
+    persist: bool | None = None,
+    on_progress: Callable[[Snapshot, list[str]], None] | None = None,
 ) -> tuple[Snapshot, list[UseOrLoseAlert]]:
     """One frame for the board, sharing one polling pipeline with ``aiuse sample``.
 
@@ -231,10 +235,13 @@ def collect_watch_frame(
             return cached
 
     ledger_sample = None
+    # Only a live collect has rows arriving one collector at a time. A frame
+    # read from disk (returned above) is already complete, so it sends nothing partial.
+    collect = run_collectors if on_progress is None else (lambda cfg: run_collectors(cfg, on_progress=on_progress))
     if persist:
-        snapshot, ledger_sample, _ledger_error = sampler.collect_with_ledger(config, run_collectors)
+        snapshot, ledger_sample, _ledger_error = sampler.collect_with_ledger(config, collect)
     else:
-        snapshot = run_collectors(config)
+        snapshot = collect(config)
     alerts = analyze_use_or_lose(snapshot, config)
     alerts.extend(maybe_local_runtime_alerts(snapshot, config=config))
     if persist:
@@ -284,6 +291,7 @@ def render_watch_board(
     last_at: datetime | None = None,
     next_in: float | None = None,
     collecting_for: float | None = None,
+    collecting_pending: list[str] | None = None,
     collecting_all_for: float | None = None,
     error: str | None = None,
     now: datetime | None = None,
@@ -320,7 +328,8 @@ def render_watch_board(
     else:
         header_bits.append("last: —")
     if collecting_for is not None:
-        header_bits.append(f"collecting… ({collecting_for:.0f}s)")
+        waiting = f", waiting on {', '.join(collecting_pending)}" if collecting_pending else ""
+        header_bits.append(f"collecting… ({collecting_for:.0f}s){waiting}")
     elif next_in is not None:
         mins, secs = divmod(max(0, int(next_in)), 60)
         header_bits.append(f"next in {mins}:{secs:02d}")
@@ -487,6 +496,7 @@ class WatchRuntime:
     error: str | None = None
     collecting_started: float | None = None
     next_due: float = 0.0
+    pending: list[str] = field(default_factory=list)
     _busy: bool = False
 
     def __post_init__(self) -> None:
@@ -533,7 +543,18 @@ class WatchRuntime:
         due = started + self.interval
         self.next_due = finished if finished >= due else due
         self.collecting_started = None
+        self.pending = []
         self._busy = False
+
+    def note_progress(self, snapshot: Snapshot, pending: list[str]) -> None:
+        """Show one collector's rows before the rest have reported.
+
+        The sort is the matrix's own, so a row that arrives late slots in
+        rather than appending. Alerts wait for the finished frame: a partial
+        one would rank pools whose data is not in yet.
+        """
+        self.snapshot = snapshot
+        self.pending = list(pending)
 
     def collecting_for(self) -> float | None:
         if self.collecting_started is None:
@@ -549,14 +570,26 @@ class WatchRuntime:
 def _collect_process_entry(
     config: dict[str, Any], send: Any, max_age: float | None = None, persist: bool | None = None
 ) -> None:
-    """Collect in an isolated process so an in-flight refresh is cancellable."""
+    """Collect in an isolated process so an in-flight refresh is cancellable.
+
+    Each finished collector is sent as ``("progress", snapshot, still_pending)``
+    before the final ``("ok", ...)``, so the board can draw rows as they arrive.
+    A cached frame has nothing to stream and sends only the final result.
+    """
     if os.name == "posix":
         try:
             os.setsid()
         except OSError:
             pass
+
+    def report(snapshot: Snapshot, pending: list[str]) -> None:
+        try:
+            send.send(("progress", snapshot, pending))
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+
     try:
-        snapshot, alerts = collect_watch_frame(config, max_age=max_age, persist=persist)
+        snapshot, alerts = collect_watch_frame(config, max_age=max_age, persist=persist, on_progress=report)
         send.send(("ok", snapshot, alerts))
     except BaseException as exc:  # noqa: BLE001 — return a board error instead of losing the worker
         try:
@@ -600,7 +633,7 @@ class _WatchCollectionProcess:
         self.recv = recv
         self.process = process
 
-    def poll(self) -> tuple[Snapshot | None, list[UseOrLoseAlert], str | None] | None:
+    def poll(self) -> tuple[Any, ...] | None:
         process = self.process
         recv = self.recv
         if process is None or recv is None:
@@ -610,6 +643,9 @@ class _WatchCollectionProcess:
                 message = recv.recv()
             except EOFError:
                 message = ("error", "collection process closed without a result")
+            if message[0] == "progress":
+                pending = message[2] if isinstance(message[2], list) else []
+                return ("progress", message[1], [str(name) for name in pending])
             self._cleanup_finished()
             if message[0] == "ok":
                 return message[1], message[2], None
@@ -927,6 +963,7 @@ def run_watch(
                     last_at=source.last_wall,
                     next_in=next_in_val,
                     collecting_for=collecting_for_val,
+                    collecting_pending=source.pending,
                     collecting_all_for=sweep.collecting_for(),
                     error=error,
                     now=utcnow(),
@@ -940,16 +977,24 @@ def run_watch(
             while not stop.is_set():
                 if process_worker is not None:
                     result = process_worker.poll()
+                    if isinstance(result, tuple) and result and result[0] == "progress":
+                        runtime.note_progress(result[1], result[2])
+                        result = None
                     if result is not None:
-                        snapshot, alerts, error = result
+                        error = result[2] if len(result) > 2 else None
+                        snapshot, alerts = result[0], result[1]
                         if snapshot is not None:
                             # A fresh regular frame replaces the sweep view.
                             show_all_view["v"] = False
                         runtime._finish_collect(snapshot=snapshot, alerts=alerts, error=error)
                 if sweep_worker is not None:
                     sweep_result = sweep_worker.poll()
+                    if isinstance(sweep_result, tuple) and sweep_result and sweep_result[0] == "progress":
+                        sweep.note_progress(sweep_result[1], sweep_result[2])
+                        sweep_result = None
                     if sweep_result is not None:
-                        sweep_snapshot, sweep_alerts, sweep_error = sweep_result
+                        sweep_error = sweep_result[2] if len(sweep_result) > 2 else None
+                        sweep_snapshot, sweep_alerts = sweep_result[0], sweep_result[1]
                         if sweep_snapshot is not None:
                             show_all_view["v"] = True
                         sweep._finish_collect(snapshot=sweep_snapshot, alerts=sweep_alerts, error=sweep_error)

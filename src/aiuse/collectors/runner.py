@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 from collections import defaultdict
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from functools import partial
 from typing import Any
@@ -228,7 +229,11 @@ def _codexbar_timeout_settings(config: dict[str, Any], codexbar_cfg: dict[str, A
 _PROVIDER_ALIASES = PROVIDER_ID_ALIASES
 
 
-def run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
+def run_collectors(
+    config: dict[str, Any] | None = None,
+    *,
+    on_progress: Callable[[Snapshot, list[str]], None] | None = None,
+) -> Snapshot:
     """Collect from every enabled source, leaving the terminal as it was found.
 
     A collector child that grabs the terminal (a TUI opened on /dev/tty, a tool
@@ -238,12 +243,16 @@ def run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
     """
     saved_tty = save_stdin_tty()
     try:
-        return _run_collectors(config)
+        return _run_collectors(config, on_progress=on_progress)
     finally:
         restore_stdin_tty(saved_tty)
 
 
-def _run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
+def _run_collectors(
+    config: dict[str, Any] | None = None,
+    *,
+    on_progress: Callable[[Snapshot, list[str]], None] | None = None,
+) -> Snapshot:
     config = config or {}
     collectors_cfg = config.get("collectors") or {}
     snapshot = Snapshot(collected_at=utcnow(), aiuse_version=__version__)
@@ -451,14 +460,19 @@ def _run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
     if jobs:
         pool = ThreadPoolExecutor(max_workers=len(jobs))
         try:
-            futures = {name: pool.submit(fn) for name, fn in jobs}
-            for name, _ in jobs:
+            futures = {pool.submit(fn): name for name, fn in jobs}
+            pending = set(futures.values())
+            for future in as_completed(futures):
+                name = futures[future]
+                pending.discard(name)
                 try:
-                    snapshot.accounts.extend(futures[name].result())
+                    snapshot.accounts.extend(future.result())
                 except CollectorNotInstalled:
                     snapshot.uninstalled_tools.append(name)
                 except Exception as exc:  # noqa: BLE001
                     snapshot.collector_errors.append(f"{name}: {exc}")
+                if on_progress is not None and pending:
+                    on_progress(_progress_snapshot(copy.deepcopy(snapshot), config), sorted(pending))
         except KeyboardInterrupt:
             pool.shutdown(wait=False, cancel_futures=True)
             raise
@@ -466,24 +480,7 @@ def _run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
             pool.shutdown(wait=True)
 
     snapshot.disabled_services = disabled_services
-    if selection_active(config):
-        include, exclude = get_selection(config)
-        snapshot.provider_selection = {"include": include, "exclude": exclude}
-    if disabled_providers or selection_active(config):
-        # A disabled service is off-limits overall: drop every row for it so
-        # no surface (report, ladder, matrix, JSON, history, cache) presents
-        # its quota as usable. Canonical aliases (e.g. "grok-build") match too.
-        # The flag check also covers providers outside the known registry.
-        snapshot.accounts = [
-            account
-            for account in snapshot.accounts
-            if canonical_provider(account.provider) not in disabled_providers
-            and blocked_reason(config, account.provider) is None
-        ]
-    if provider_filter is not None:
-        snapshot.accounts = [
-            account for account in snapshot.accounts if canonical_provider(account.provider) in provider_filter
-        ]
+    _drop_out_of_scope(snapshot, config, disabled_providers, provider_filter)
 
     snapshot.hidden_pools = _apply_hidden_pools(snapshot.accounts, config)
 
@@ -502,6 +499,53 @@ def _run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
     _apply_client_limit_notes(snapshot.accounts, config)
     snapshot.config_fingerprint = collection_policy_fingerprint(config)
     return snapshot
+
+
+def _drop_out_of_scope(
+    snapshot: Snapshot,
+    config: dict[str, Any],
+    disabled_providers: set[str],
+    provider_filter: frozenset[str] | None,
+) -> None:
+    """Drop rows the run must not show: disabled services, exclusions, and anything outside an allow-list."""
+    if selection_active(config):
+        include, exclude = get_selection(config)
+        snapshot.provider_selection = {"include": include, "exclude": exclude}
+    if disabled_providers or selection_active(config):
+        # A disabled service is off-limits overall: drop every row for it so
+        # no surface (report, ladder, matrix, JSON, history, cache) presents
+        # its quota as usable. Canonical aliases (e.g. "grok-build") match too.
+        snapshot.accounts = [
+            account
+            for account in snapshot.accounts
+            if canonical_provider(account.provider) not in disabled_providers
+            and blocked_reason(config, account.provider) is None
+        ]
+    if provider_filter is not None:
+        snapshot.accounts = [
+            account for account in snapshot.accounts if canonical_provider(account.provider) in provider_filter
+        ]
+
+
+def _progress_snapshot(snapshot: Snapshot, config: dict[str, Any]) -> Snapshot:
+    """A display copy of a collect that is still running.
+
+    Source picking and the cross-check wait for the finished snapshot, so a
+    provider two collectors both report can show twice until the last one
+    lands. The same rows a finished run would hide are dropped here too.
+    """
+    progress = Snapshot(
+        collected_at=snapshot.collected_at,
+        aiuse_version=snapshot.aiuse_version,
+        accounts=list(snapshot.accounts),
+        uninstalled_tools=list(snapshot.uninstalled_tools),
+        collector_errors=list(snapshot.collector_errors),
+        disabled_services=dict(_disabled_services(config)),
+    )
+    _drop_out_of_scope(
+        progress, config, set(_disabled_services(config)) | blocked_providers(config), requested_providers(config)
+    )
+    return progress
 
 
 def _apply_hidden_pools(accounts: list[AccountUsage], config: dict[str, Any]) -> dict[str, str]:

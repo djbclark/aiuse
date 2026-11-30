@@ -232,6 +232,40 @@ def test_render_watch_board_shows_collecting():
     assert "waiting for first collection" in text
 
 
+def test_render_watch_board_names_collectors_still_running():
+    text = render_watch_board(_snap(), [], collecting_for=3, collecting_pending=["codexbar", "muse"], color=False)
+    assert "collecting… (3s), waiting on codexbar, muse" in text
+    assert "waiting for first collection" not in text
+
+
+def test_collect_reports_each_finished_collector_before_the_rest(monkeypatch):
+    """Rows stream in arrival order and the board re-sorts them; the final frame is complete."""
+    import time
+
+    from aiuse.collectors.runner import run_collectors
+
+    def slow():
+        time.sleep(0.3)
+        return [AccountUsage(source="muse", provider="muse", billing_kind=BillingKind.PAYG_API, balance_usd=2.0)]
+
+    def fast():
+        return [AccountUsage(source="codexbar", provider="codex", billing_kind=BillingKind.SUBSCRIPTION_WINDOW)]
+
+    monkeypatch.setattr("aiuse.collectors.runner._enabled", lambda cfg, name: name in {"muse", "codexbar"})
+    monkeypatch.setattr("aiuse.collectors.runner.collect_muse", lambda **k: slow())
+    monkeypatch.setattr("aiuse.collectors.runner.collect_codexbar", lambda **k: fast())
+
+    seen: list[list[str]] = []
+
+    def on_progress(snapshot, pending):
+        seen.append(sorted(a.provider for a in snapshot.accounts) + ["pending"] + pending)
+
+    final = run_collectors({"collectors": {}}, on_progress=on_progress)
+    assert seen and seen[0][0] == "codex"
+    assert "muse" in seen[0]
+    assert {a.provider for a in final.accounts} == {"codex", "muse"}
+
+
 def test_runtime_does_not_overlap_and_fires_immediately_if_collect_overruns():
     clock = [0.0]
     calls: list[float] = []
@@ -311,6 +345,70 @@ def test_run_watch_loop_quits_on_injected_key(monkeypatch):
         require_tty=False,
     )
     assert code == 0
+
+
+def test_run_watch_draws_rows_as_each_collector_finishes(monkeypatch):
+    """A progress message paints the rows it carries, sorted, before the collect ends."""
+    painted: list[str] = []
+
+    class FakeProcessWorker:
+        def __init__(self, config=None, max_age=None, persist=None):
+            self.step = 0
+
+        def start(self, config=None, max_age=None):
+            return None
+
+        def poll(self):
+            self.step += 1
+            if self.step == 1:
+                early = Snapshot(
+                    collected_at=utcnow(),
+                    accounts=[AccountUsage(source="muse", provider="muse", balance_usd=2.0)],
+                )
+                return ("progress", early, ["codexbar"])
+            if self.step == 2:
+                return _snap(), []
+            return None
+
+        def stop(self):
+            return None
+
+    class Reader:
+        def __init__(self):
+            self.reads = 0
+
+        def read(self):
+            self.reads += 1
+            return "q" if self.reads > 2 else None
+
+    class FakeLive:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def update(self, renderable, *_args, **_kwargs):
+            painted.append(str(renderable))
+
+    monkeypatch.setattr("aiuse.watch._WatchCollectionProcess", FakeProcessWorker)
+    monkeypatch.setattr("rich.live.Live", FakeLive)
+
+    code = run_watch(
+        {"collectors": {}},
+        interval=600,
+        no_color=True,
+        stdout=StringIO(),
+        key_reader=Reader(),
+        sleep=lambda _s: None,
+        require_tty=False,
+    )
+    assert code == 0
+    partial = next(text for text in painted if "waiting on codexbar" in text)
+    assert "muse" in partial.lower()
 
 
 def test_run_watch_stops_default_collection_process_on_quit(monkeypatch):
