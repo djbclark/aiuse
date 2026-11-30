@@ -46,6 +46,7 @@ from .codexbar import DEFAULT_TIMEOUT_BACKOFF_SECONDS as DEFAULT_CODEXBAR_TIMEOU
 from .codexbar import collect_codexbar
 from .cswap import collect_cswap
 from .deepseek import collect_deepseek
+from .google_developer import collect_google_developer
 from .grok import collect_grok
 from .hermes import collect_hermes
 from .muse import collect_muse
@@ -76,6 +77,7 @@ DEFAULT_SOURCE_PRIORITY: tuple[str, ...] = (
     "openrouter",
     "deepseek",
     "rfab",
+    "google_developer",
     "tokscale",
     "paseo",
     "clinepass",
@@ -135,6 +137,8 @@ PROVIDER_SOURCE_PRIORITY: dict[str, tuple[str, ...]] = {
     # Native /user/balance is DeepSeek's own number; CodexBar cross-checks (#16).
     "deepseek": ("deepseek", "codexbar", "caut", "openusage_ai", "openusage_sh", "tokscale", "acp"),
     "rfab": ("rfab", "acp"),
+    # Native walk of every authuser index; CodexBar stops at the first applied credit.
+    "googledeveloper": ("google_developer", "codexbar", "acp"),
     # Native /go page sees an expired plan; CodexBar local $caps cannot.
     "opencode-go": ("opencode_go", "codexbar", "caut", "openusage_ai", "openusage_sh", "tokscale", "acp"),
 }
@@ -151,6 +155,7 @@ SOURCE_LABELS: dict[str, str] = {
     "openrouter": "OpenRouter (native)",
     "deepseek": "DeepSeek (native)",
     "rfab": "rfab.ai (native)",
+    "google_developer": "Google Developer Program (native)",
     "tokscale": "tokscale",
     "paseo": "Paseo (daemon)",
     "clinepass": "ClinePass (native)",
@@ -171,6 +176,15 @@ SOURCE_LABELS: dict[str, str] = {
 def _disabled_services(config: dict[str, Any]) -> dict[str, str]:
     """Canonical provider -> reason from top-level ``[disabled_services]``."""
     return canonical_disabled_services(config)
+
+
+def _welcome_credits(collectors_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """``[collectors.google_developer] welcome_credits`` rows, or []."""
+    entry = collectors_cfg.get("google_developer")
+    raw = entry.get("welcome_credits") if isinstance(entry, dict) else None
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, dict)]
 
 
 def _provider_names(raw: Any) -> frozenset[str]:
@@ -337,6 +351,17 @@ def _run_collectors(config: dict[str, Any] | None = None) -> Snapshot:
         jobs.append(("openrouter", partial(collect_openrouter, timeout=timeout_for(config, "openrouter"))))
     if _enabled(collectors_cfg, "deepseek"):
         jobs.append(("deepseek", partial(collect_deepseek, timeout=timeout_for(config, "deepseek"))))
+    if _enabled(collectors_cfg, "google_developer"):
+        jobs.append(
+            (
+                "google_developer",
+                partial(
+                    collect_google_developer,
+                    timeout=timeout_for(config, "google_developer"),
+                    welcome_credits=_welcome_credits(collectors_cfg),
+                ),
+            )
+        )
     if _enabled(collectors_cfg, "rfab"):
         jobs.append(
             (

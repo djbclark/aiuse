@@ -188,6 +188,19 @@
 # Native OpenRouter prepaid credit balance (GET /api/v1/credits).
 # enabled = true
 
+[collectors.google_developer]
+# Every signed-in Google Developer Program monthly Cloud credit, read from
+# Chrome (CodexBar keeps only the first applied one). Needs the chrome-refresh extra.
+# enabled = true
+# Cloud Billing welcome credits are not in that response and the billing API
+# has no credits method, so record the credits-page figure here:
+# [[collectors.google_developer.welcome_credits]]
+# account = "other@gmail.com"
+# remaining_usd = 300.00
+# original_usd = 300.00
+# label = "Welcome credit"
+# billing_account = "01E9EC-6C9CFC-29339E"
+
 [query_min_interval]
 # Minimum seconds between live quota queries of one provider, enforced across
 # every aiuse process (CLI, `aiuse sample` LaunchAgent, watch, serve) through a

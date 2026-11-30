@@ -269,8 +269,10 @@ and Ultra 20x at $199.99, with Antigravity agent requests "Highest" on the 20x t
 - **Antigravity "AI credits" are not included.** They are pay-as-you-go top-ups bought through Google
   One once the baseline quota runs out, deducted at standard API prices. The 25,000/month figure on
   the plans page is Google Flow credits, not Antigravity.
-- aiuse does not read either balance; the Cloud credit is a prepaid-style pool worth tracking only
-  if a Cloud billing collector is added.
+- The current monthly grant is a `Googledeveloper` row. CodexBar reports only the first account
+  whose credit is applied; `collectors/google_developer.py` walks every signed-in Chrome account
+  and the matrix shows each email under SCOPE. Older grants still valid on the Cloud billing
+  account are not in that response.
 
 ## Gemini 4 model lineup and per-model pools (checked 2026-11-21)
 

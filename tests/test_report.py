@@ -2413,6 +2413,7 @@ def test_clock_column_stays_aligned_when_marker_and_countdown_share_it():
         ("pi", "openai-api"),
         ("codex", "openai"),
         ("antigravity", "antigravity"),
+        ("googledeveloper", "Googledeveloper"),
     ],
 )
 def test_provider_display_names_preserve_service_and_default_client(provider, display):

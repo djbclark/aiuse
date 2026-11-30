@@ -66,6 +66,8 @@ PREPAID_HINTS = {
     "groqcloud",
     "together",
     "fireworks",
+    # A monthly grant that expires instead of resetting: no recurring clock.
+    "googledeveloper",
 }
 
 # Providers whose subscription windows are rolling clocks that start on first

@@ -1,0 +1,388 @@
+"""Every signed-in Google Developer Program monthly Cloud credit.
+
+CodexBar's ``googledeveloper`` provider stops at the first account whose
+credit is applied to a billing account, so a second grant (another Google
+login in the same browser) never reaches aiuse. This collector reads the
+same undocumented benefits page CodexBar does, once per ``authuser`` index,
+and returns one row per account that has the credit.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from aiuse.models import AccountUsage, BillingKind, QuotaWindow, utcnow
+
+from .base import CollectorError
+
+_ORIGIN = "https://me.developers.google.com"
+_CHROME_ROOT = Path.home() / "Library/Application Support/Google/Chrome"
+_MAX_ACCOUNTS = 8
+# Benefit type 19 is the monthly Gen AI & Cloud credit (CodexBar's plugin).
+_CREDIT_TYPE = 19
+_PAGE_VALUE = re.compile(r'"(SNlM0e|oPEP7c)":("(?:[^"\\]|\\.)*")')
+
+
+def collect_google_developer(
+    *,
+    timeout: float = 30.0,
+    welcome_credits: list[dict[str, Any]] | None = None,
+) -> list[AccountUsage]:
+    """One ``googledeveloper`` row per signed-in account that holds the credit.
+
+    Also one row per Cloud Billing welcome credit (``gcloud billing``). The
+    Developer Program benefits page only has the current monthly grant, so a
+    free-trial credit such as the $300 on technoeuphora never appears there.
+    """
+    try:
+        headers = _chrome_cookie_header()
+    except CollectorError as exc:
+        return [_error(str(exc))]
+    if not headers:
+        headers = []
+
+    found: list[AccountUsage] = []
+    seen: set[str] = set()
+    now = utcnow()
+    for header in headers:
+        for index in range(_MAX_ACCOUNTS):
+            page = _get(f"{_ORIGIN}/benefits?authuser={index}", header, timeout=timeout)
+            if page is None:
+                break
+            token = _page_value(page, "SNlM0e")
+            email = _page_value(page, "oPEP7c")
+            if not token or not email or email.casefold() in seen:
+                break
+            body = _post_benefits(index, token, header, timeout=timeout)
+            credit = _credit_benefit(body) if body else None
+            account = _account_from_credit(email, credit, now) if credit else None
+            if account is None:
+                # Signed in, but no Developer Program credit. A configured Cloud
+                # Billing welcome credit for this same email may still apply.
+                continue
+            seen.add(email.casefold())
+            found.append(account)
+    found.extend(_billing_welcome_credits(seen, now, welcome_credits or []))
+    return found
+
+
+def _billing_welcome_credits(
+    seen: set[str], now: datetime, welcome_credits: list[dict[str, Any]]
+) -> list[AccountUsage]:
+    """Cloud Billing welcome credits named in config, one row each.
+
+    The Cloud Billing API has no credits method, so the remaining amount is the
+    configured figure (operator-recorded from the credits page). ``gcloud`` only
+    confirms which account is signed in. A credit whose account is already in
+    ``seen`` is skipped.
+    """
+    if not welcome_credits:
+        return []
+    signed_in = _gcloud_account()
+    rows: list[AccountUsage] = []
+    for item in welcome_credits:
+        email = str(item.get("account") or signed_in or "").strip()
+        if not email or email.casefold() in seen:
+            continue
+        if signed_in and email.casefold() != signed_in.casefold():
+            continue
+        left = _money_number(item.get("remaining_usd"))
+        original = _money_number(item.get("original_usd"))
+        if left is None:
+            continue
+        if original is None or original <= 0:
+            original = left
+        label = str(item.get("label") or "Welcome credit")
+        description = f"${left:.2f} of ${original:.2f} left · {label}"
+        used = (original - left) / original * 100.0
+        billing = str(item.get("billing_account") or "")
+        rows.append(
+            AccountUsage(
+                source="google_developer",
+                provider="googledeveloper",
+                account=email,
+                plan="Cloud Billing",
+                billing_kind=BillingKind.PREPAID_BALANCE,
+                windows=[
+                    QuotaWindow(
+                        label=label,
+                        window_id="welcome-credit",
+                        used_percent=max(0.0, used),
+                        remaining_percent=max(0.0, 100.0 - used),
+                        reset_description=description,
+                        refill_capacity=original,
+                        refill_capacity_unit="usd",
+                        raw={"billing_account": billing},
+                    )
+                ],
+                balance_usd=left,
+                notes=[
+                    f"Cloud Billing {label} on {email}" + (f" ({billing})" if billing else "") + ".",
+                    "Recorded from the billing credits page; the Cloud Billing API does not list credits.",
+                ],
+                collected_at=now,
+            )
+        )
+        seen.add(email.casefold())
+    return rows
+
+
+def _money_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _gcloud_account() -> str | None:
+    """The active ``gcloud`` account, or None when gcloud is absent or unsigned."""
+    binary = shutil.which("gcloud")
+    if binary is None:
+        return None
+    try:
+        out = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            [binary, "config", "get-value", "account"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    text = (out.stdout or "").strip()
+    if out.returncode != 0 or "@" not in text or "(unset)" in text:
+        return None
+    return text.splitlines()[-1].strip()
+
+
+def _error(message: str) -> AccountUsage:
+    return AccountUsage(source="google_developer", provider="googledeveloper", error=message)
+
+
+def _chrome_cookie_header() -> list[str] | None:
+    """Cookie headers for ``me.developers.google.com``, one per Chrome profile, or None.
+
+    Raises :class:`CollectorError` when the cookie library is missing, so the
+    operator sees why the second account cannot be read.
+    """
+    try:
+        import browser_cookie3
+    except ImportError as exc:
+        raise CollectorError(
+            "browser-cookie3 is not installed; install the chrome-refresh extra to read every "
+            "Google Developer Program account"
+        ) from exc
+    headers: list[str] = []
+    for profile in _chrome_profiles():
+        cookie_file = _chrome_cookie_file(profile)
+        if cookie_file is None:
+            continue
+        try:
+            jar = browser_cookie3.chrome(cookie_file=str(cookie_file), domain_name="google.com")
+        except Exception as exc:  # noqa: BLE001 — library text can name a path, never a value
+            raise CollectorError(f"could not read Chrome profile {profile!r} ({exc.__class__.__name__})") from exc
+        pairs: list[str] = []
+        seen: set[str] = set()
+        for item in jar:
+            domain = (item.domain or "").lstrip(".").lower()
+            if domain not in {"google.com", "developers.google.com"} and not domain.endswith(".google.com"):
+                continue
+            value = item.value or ""
+            if any(char in value for char in "\r\n;") or any(char in item.name for char in "\r\n;="):
+                continue
+            if item.name in seen:
+                continue
+            seen.add(item.name)
+            pairs.append(f"{item.name}={value}")
+        if pairs:
+            # One header per profile: the same cookie name means a different
+            # Google account in each profile, so merging them would drop one.
+            headers.append("; ".join(pairs))
+    return headers or None
+
+
+def _chrome_profiles() -> list[str]:
+    if not _CHROME_ROOT.is_dir():
+        return []
+    names = [
+        path.name
+        for path in _CHROME_ROOT.iterdir()
+        if path.is_dir() and (path.name == "Default" or path.name.startswith("Profile "))
+    ]
+    return sorted(names, key=lambda name: (name != "Default", name))
+
+
+def _chrome_cookie_file(profile: str) -> Path | None:
+    for relative in ("Network/Cookies", "Cookies"):
+        candidate = _CHROME_ROOT / profile / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _get(url: str, cookie: str, *, timeout: float) -> str | None:
+    request = urllib.request.Request(url, headers={"Accept": "text/html", "Cookie": cookie})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
+            if response.status != 200:
+                return None
+            return response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError:
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+
+
+def _post_benefits(index: int, token: str, cookie: str, *, timeout: float) -> str | None:
+    query = urllib.parse.urlencode(
+        {"rpcids": "Ro0AYc", "source-path": "/benefits", "hl": "en", "authuser": str(index), "rt": "c"}
+    )
+    form = urllib.parse.urlencode({"f.req": json.dumps([[["Ro0AYc", "[]", None, "generic"]]]), "at": token}).encode()
+    request = urllib.request.Request(
+        f"{_ORIGIN}/_/GoogleDeveloperProfile/data/batchexecute?{query}",
+        data=form,
+        headers={
+            "Cookie": cookie,
+            "Origin": _ORIGIN,
+            "Referer": f"{_ORIGIN}/benefits",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
+            if response.status != 200:
+                return None
+            return response.read().decode("utf-8", "replace")
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError):
+        return None
+
+
+def _page_value(html: str, key: str) -> str | None:
+    for found, literal in _PAGE_VALUE.findall(html):
+        if found != key:
+            continue
+        try:
+            value = json.loads(literal)
+        except json.JSONDecodeError:
+            return None
+        return value if isinstance(value, str) and value else None
+    return None
+
+
+def _credit_benefit(body: str) -> list[Any] | None:
+    payload = _rpc_payload(body)
+    if not isinstance(payload, list) or not payload or not isinstance(payload[0], list):
+        return None
+    for benefit in payload[0]:
+        if isinstance(benefit, list) and benefit and benefit[0] == _CREDIT_TYPE:
+            return benefit
+    return None
+
+
+def _rpc_payload(body: str) -> Any:
+    for line in body.splitlines():
+        if not line.startswith("["):
+            continue
+        try:
+            chunk = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(chunk, list):
+            continue
+        for entry in chunk:
+            if (
+                isinstance(entry, list)
+                and len(entry) > 2
+                and entry[0] == "wrb.fr"
+                and entry[1] == "Ro0AYc"
+                and isinstance(entry[2], str)
+            ):
+                try:
+                    return json.loads(entry[2])
+                except json.JSONDecodeError:
+                    return None
+    return None
+
+
+def _account_from_credit(email: str, credit: list[Any], now: datetime) -> AccountUsage | None:
+    offer = credit[9] if len(credit) > 9 and isinstance(credit[9], list) else None
+    if offer is None:
+        return None
+    # offer[0] is the grant, [1] its expiry, [6] the billing account it is applied to:
+    # [granted money, remaining money, billing-account name].
+    billing = offer[6] if len(offer) > 6 else None
+    notes = ["Google Developer Program monthly Gen AI & Cloud credit."]
+    if not isinstance(billing, list):
+        # Not applied to a billing account yet: still the operator's credit.
+        return AccountUsage(
+            source="google_developer",
+            provider="googledeveloper",
+            account=email,
+            plan="Browser session",
+            billing_kind=BillingKind.PREPAID_BALANCE,
+            notes=notes + ["Credit is not applied to a billing account yet (me.developers.google.com/benefits)."],
+            collected_at=now,
+        )
+    granted = _money(billing[0] if billing else None)
+    remaining = _money(billing[1] if len(billing) > 1 else None)
+    if granted is None or remaining is None or granted[0] != remaining[0] or granted[1] <= 0:
+        return None
+    currency, granted_amount = granted
+    left = max(0.0, remaining[1])
+    if currency != "USD":
+        notes.append(f"Grant currency is {currency}; shown as reported, not converted.")
+    expires = _unix_date(offer[1] if len(offer) > 1 else None)
+    description = f"${left:.2f} of ${granted_amount:.2f} left"
+    if expires is not None:
+        description += f" · Expires {expires.date().isoformat()}"
+    used = (granted_amount - left) / granted_amount * 100.0
+    window = QuotaWindow(
+        label="Cloud credits",
+        window_id="cloud-credits",
+        used_percent=used,
+        remaining_percent=max(0.0, 100.0 - used),
+        resets_at=expires,
+        reset_description=description,
+        refill_capacity=granted_amount,
+        refill_capacity_unit="usd",
+        raw={"currency": currency},
+    )
+    return AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account=email,
+        plan="Browser session",
+        billing_kind=BillingKind.PREPAID_BALANCE,
+        windows=[window],
+        balance_usd=left,
+        notes=notes,
+        collected_at=now,
+    )
+
+
+def _money(value: Any) -> tuple[str, float] | None:
+    if not isinstance(value, list) or not value or not isinstance(value[0], str):
+        return None
+    currency = value[0]
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        return None
+    units = value[1] if len(value) > 1 and value[1] is not None else 0
+    nanos = value[2] if len(value) > 2 and value[2] is not None else 0
+    if not isinstance(units, int) or isinstance(units, bool) or not isinstance(nanos, int) or isinstance(nanos, bool):
+        return None
+    return currency, units + nanos / 1e9
+
+
+def _unix_date(value: Any) -> datetime | None:
+    seconds = value[0] if isinstance(value, list) and value else None
+    if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds <= 0:
+        return None
+    return datetime.fromtimestamp(seconds, tz=timezone.utc)

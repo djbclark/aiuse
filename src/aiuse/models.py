@@ -155,6 +155,7 @@ PROVIDER_DISPLAY_NAMES: dict[str, str] = {
     "alibaba": "alibaba",
     "sipb": "mit-sipb-llms",
     "typesafe": "jev/typesafe",
+    "googledeveloper": "Googledeveloper",
 }
 
 # Any provider spelling that may reach us — vendor ids from collectors, external

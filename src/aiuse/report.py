@@ -1114,6 +1114,13 @@ def _scope_display(scope: str, *, short: bool) -> str:
     return _SCOPE_SHORT.get(scope, scope)
 
 
+def _row_scope(provider: str, account: str | None, pool_id: str, pool: list[QuotaWindow] | None = None) -> str:
+    """SCOPE label. Google Developer Program rows show the account email."""
+    if canonical_provider(provider) == "googledeveloper" and account and "@" in account:
+        return account
+    return matrix_pool_scope(pool_id, pool, provider=provider)
+
+
 def _services_needing_scope(rows: list[_MatrixRow]) -> set[str]:
     by_service: dict[str, set[str]] = {}
     for row in rows:
@@ -1820,7 +1827,7 @@ def _build_matrix_rows(
                     service=service,
                     account=short,
                     account_full=account.account,
-                    scope=matrix_pool_scope(pool_id, pool, provider=account.provider),
+                    scope=_row_scope(account.provider, account.account, pool_id, pool),
                     clocks=clocks,
                     value_usd=value,
                     pace_percent=overall_pct,
@@ -1871,7 +1878,7 @@ def _build_matrix_rows(
         deferred_pool_id = (
             _pool_id_for_windows(account.windows, provider=account.provider) if account.provider == "omp" else ""
         )
-        deferred_scope = matrix_pool_scope(deferred_pool_id, provider=account.provider)
+        deferred_scope = _row_scope(account.provider, account.account, deferred_pool_id)
         gate_note = _matrix_rate_gate_note(account, now)
         if gate_note is not None:
             rows.append(
@@ -1994,7 +2001,7 @@ def _row_from_alert(
         service=service,
         account=_short_account(alert.account),
         account_full=alert.account,
-        scope=matrix_pool_scope(pool_id, [scope_window], provider=alert.provider),
+        scope=_row_scope(alert.provider, alert.account, pool_id, [scope_window]),
     )
     if alert.kind == "prepaid":
         label = alert.window_label

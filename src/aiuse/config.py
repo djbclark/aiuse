@@ -414,6 +414,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "acp": {"enabled": True, "max_age_hours": 168},
         "openrouter": {"enabled": True},
         "deepseek": {"enabled": True},
+        # Every signed-in Google Developer Program credit, not just the first.
+        "google_developer": {"enabled": True},
         "rfab": {"enabled": True},
         "clinepass": {"enabled": True},
     },
@@ -543,6 +545,7 @@ KNOWN_COLLECTOR_KEYS = frozenset(
         "deepseek",
         "rfab",
         "clinepass",
+        "google_developer",
         "grok_billing",
         "acp",
         "paseo",
@@ -599,6 +602,7 @@ SINGLE_PROVIDER_COLLECTORS: dict[str, str] = {
     "deepseek": "deepseek",
     "rfab": "rfab",
     "omp_agent_db": "omp",
+    "google_developer": "googledeveloper",
 }
 
 
