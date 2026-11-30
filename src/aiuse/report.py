@@ -744,6 +744,25 @@ def _matrix_row_shows_wallet(account: AccountUsage, pool_id: str) -> bool:
     return pool_id not in {"cursor_on_demand", ""}
 
 
+def _credit_expiry_suffix(account: AccountUsage) -> str:
+    """`` · 59d left (2027-01-28)`` for a credit that lapses instead of resetting.
+
+    A grant with no end date gets nothing, so a row that never expires stays as
+    it was.
+    """
+    when = account.expires_at
+    if when is None:
+        for window in account.windows:
+            if window.resets_at is not None:
+                when = window.resets_at
+                break
+    if when is None:
+        return ""
+    days = (when - utcnow()).total_seconds() / 86400.0
+    left = "expired" if days < 0 else "today" if days < 1 else f"{max(1, round(days))}d left"
+    return f" · {left} ({when.date().isoformat()})"
+
+
 def _api_inventory_note(account: AccountUsage) -> str:
     """Ladder/matrix note for a prepaid countdown or a pay-as-you-go meter."""
     if canonical_provider(account.provider) == "bedrock":
@@ -765,7 +784,8 @@ def _api_inventory_note(account: AccountUsage) -> str:
         if account.spent_usd is not None:
             left = dollar_meter("down", "plan", account.balance_usd, _usd_refill_total(account))
             return f"↑ ${account.spent_usd:.2f} spent · {left}"
-        return dollar_meter("down", "prepaid", account.balance_usd)
+        note = dollar_meter("down", "prepaid", account.balance_usd)
+        return note + _credit_expiry_suffix(account)
     if account.credits_remaining is not None:
         return f"↓ {account.credits_remaining:g} credits"
     for window in account.windows:

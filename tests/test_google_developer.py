@@ -76,6 +76,20 @@ def test_welcome_credit_adds_the_other_account(monkeypatch):
     assert rows[0].balance_usd == 300.0
 
 
+def test_welcome_credit_expiry_counts_down(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    monkeypatch.setattr(collector, "_gcloud_account", lambda: "other@gmail.com")
+    rows = collector._billing_welcome_credits(
+        set(),
+        _NOW,
+        [{"account": "other@gmail.com", "remaining_usd": 300, "original_usd": 300, "expires": "2027-01-28"}],
+    )
+    assert rows[0].expires_at is not None and rows[0].expires_at.date().isoformat() == "2027-01-28"
+    assert rows[0].windows[0].resets_at == rows[0].expires_at
+    assert "Expires 2027-01-28" in (rows[0].windows[0].reset_description or "")
+
+
 def test_welcome_credit_skips_an_account_the_benefits_page_already_has(monkeypatch):
     import aiuse.collectors.google_developer as collector
 

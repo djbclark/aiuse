@@ -200,6 +200,7 @@
 # original_usd = 300.00
 # label = "Welcome credit"
 # billing_account = "01E9EC-6C9CFC-29339E"
+# expires = "2027-01-28"
 
 [query_min_interval]
 # Minimum seconds between live quota queries of one provider, enforced across

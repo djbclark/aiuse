@@ -102,7 +102,10 @@ def _billing_welcome_credits(
         if original is None or original <= 0:
             original = left
         label = str(item.get("label") or "Welcome credit")
+        expires = _expiry_date(item.get("expires"))
         description = f"${left:.2f} of ${original:.2f} left · {label}"
+        if expires is not None:
+            description += f" · Expires {expires.date().isoformat()}"
         used = (original - left) / original * 100.0
         billing = str(item.get("billing_account") or "")
         rows.append(
@@ -112,12 +115,14 @@ def _billing_welcome_credits(
                 account=email,
                 plan="Cloud Billing",
                 billing_kind=BillingKind.PREPAID_BALANCE,
+                expires_at=expires,
                 windows=[
                     QuotaWindow(
                         label=label,
                         window_id="welcome-credit",
                         used_percent=max(0.0, used),
                         remaining_percent=max(0.0, 100.0 - used),
+                        resets_at=expires,
                         reset_description=description,
                         refill_capacity=original,
                         refill_capacity_unit="usd",
@@ -134,6 +139,18 @@ def _billing_welcome_credits(
         )
         seen.add(email.casefold())
     return rows
+
+
+def _expiry_date(value: Any) -> datetime | None:
+    """``expires`` from config: ``YYYY-MM-DD``, taken as the end of that UTC day."""
+    text = str(value or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
+    try:
+        day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return day.replace(hour=23, minute=59, second=59)
 
 
 def _money_number(value: Any) -> float | None:
