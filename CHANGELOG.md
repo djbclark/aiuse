@@ -12,6 +12,18 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+## [5.6.2] - 2026-11-29
+
+### Fixed
+
+- Separate the two `openai-api` rows in the usage table so the Codex CLI
+  prepaid balance renders as `openai/api-credits` and the CodexBar 30-day
+  organization PAYG spend meter renders as `openai-api/org-payg`, keeping both
+  funding scopes visible when the identity column folds (`6eb57b9`).
+- Update `README.md`, `docs/json-contract.md`, `docs/pi-openai-credits.md`, and
+  `docs/agent-doc-map.md` to match the new `api-credits` and `org-payg` scope
+  labels (`e21f815`).
+
 ## [5.6.1] - 2026-11-28
 
 ### Fixed
@@ -768,7 +780,8 @@ monthly_spend_limit = 100`). Anchors the spend meter in the `MONTH` column
   hydration expires, and `watch` survives a `brew upgrade`.
 
 [5.1.3]: https://github.com/djbclark/aiuse/compare/v5.1.2...v5.1.3
-[Unreleased]: https://github.com/djbclark/aiuse/compare/v5.6.1...HEAD
+[Unreleased]: https://github.com/djbclark/aiuse/compare/v5.6.2...HEAD
+[5.6.2]: https://github.com/djbclark/aiuse/compare/v5.6.1...v5.6.2
 [5.6.1]: https://github.com/djbclark/aiuse/compare/v5.6.0...v5.6.1
 [5.6.0]: https://github.com/djbclark/aiuse/compare/v5.5.0...v5.6.0
 [5.5.0]: https://github.com/djbclark/aiuse/compare/v5.4.1...v5.5.0
