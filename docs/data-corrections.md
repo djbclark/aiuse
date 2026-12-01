@@ -19,6 +19,10 @@ history), [attribution.md](attribution.md).
 | `aiuse --json`, `aiuse --available --json`, serve `/v1/snapshot` | top-level `aiuse_version`                    | collector's build (a cache keeps its own)   |
 | `aiuse attribute --json`                                         | `aiuse_version`, `coverage.collected_by`     | the report's build; sample counts per build |
 
+A `+git.<sha>[.dirty]` suffix on a recorded version marks a source-checkout (test)
+build; strip it (`split("+")[0]`) before matching a release range, and use the
+sha to find the exact commit.
+
 **Missing or `null` means unknown.** Anything written by 5.1.3 or earlier has
 no field. Treat it as "5.1.3 or earlier, build unknown": it can still be
 corrected by date if you know when the buggy build was installed, but never by
