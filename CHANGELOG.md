@@ -10,55 +10,65 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
-## [Unreleased]
-
-### Changed
-
-- Google Developer Program credits: read the benefits page with a per-profile
-  cookie jar instead of a fixed `Cookie:` header. Google's passive sign-in
-  redirects through accounts.google.com and sets the host-only `OSID` cookie on
-  the way back; the old header dropped it, so every page came back signed out
-  even with valid Chrome cookies. `--update-cache` notes `OSID after fetch`.
-
-- A run from a source checkout (`./aiuse-test.sh`, an editable install) now
-  reports and records its version as `5.6.2+git.<short-sha>` (`.dirty` when
-  tracked files carry uncommitted changes, `+git.unknown` when git cannot
-  answer) instead of the bare release number, and `aiuse --version` adds
-  `(test build)`. Released wheel, Homebrew and pipx installs stay plain
-  `X.Y.Z`. The label is a PEP 440 local version in `aiuse.__version__`
-  (`aiuse/buildinfo.py`), so `Collected by aiuse ...`, `aiuse_version` in
-  `--json` and every persisted record pick it up; no schema bump.
+## [5.7.0] - 2026-12-01
 
 ### Added
 
+- Watch view streams rows onto the board as each collector finishes instead of
+  waiting for the slowest collector (`29704ef`).
 - Cache the parsed Google Developer Program credits (never cookies) after every
-  successful Chrome read and serve them, marked cached or stale, when a process
-  without Full Disk Access cannot read Chrome; `aiuse --update-cache` refreshes
-  the cache from a terminal that can.
-- `aiuse --update-cache` prints what it read from each Chrome profile and
-  signed-in account, so an empty read shows which profile or account was missed
-  and why. Profiles listed in Chrome's `Local State` are read as well as
-  `Default` and `Profile N` folders.
+  successful Chrome read — merging by account so DBSC-stale profiles keep their
+  non-expired cached rows — and serve them, marked cached or stale, when a
+  process without Full Disk Access cannot read Chrome or a Chrome profile's
+  DBSC cookies are stale; `aiuse --update-cache` refreshes the cache from a
+  terminal with Full Disk Access (`07c4e4a`, `fbed579`).
+- `aiuse --update-cache` prints per-profile and per-account diagnostics,
+  including Chrome `Local State` profile labels and `__Secure-*PSIDTS` rotation
+  age (flagging Chrome DBSC staleness without ever printing cookie values)
+  (`9a87318`, `09aa69c`, `fbed579`).
+
+### Changed
+
+- Watch view (`aiuse watch`) moves the AI note, legend, and `Collected by`
+  footer below the table while keeping the top `aiuse watch` status bar at the
+  top, so short terminals clip bottom legend/footer lines rather than account
+  rows (`12c870a`, `2f201de`). Plain `aiuse` terminal output is unchanged.
+- Cap Google Developer matrix lines at 104 characters (and terminal width when
+  narrower) with progressive expiry-note shortening and folded-account
+  truncation so countdown, dollar balance, and `(AI: ask operator)` stay
+  readable across widths (`12c870a`).
+- Google Developer Program credits: read the benefits page with a per-profile
+  cookie jar and RFC 6265 host-matched cookies (`155af08`, `58168b0`).
+- A run from a source checkout (`./aiuse-test.sh`, an editable install) now
+  reports and records its version as `<ver>+git.<short-sha>` (`.dirty` when
+  tracked files carry uncommitted changes, `+git.unknown` when git cannot
+  answer) instead of the bare release number, and `aiuse --version` adds
+  `(test build)` (`a66f292`). Released wheel, Homebrew and pipx installs stay
+  plain `X.Y.Z`.
 
 ### Fixed
 
+- Stop Google Developer `authuser=0..7` re-polling once an account without a
+  credit repeats within a Chrome profile, and continue scanning higher
+  `authuser` indices when an earlier profile's email appears first (`fbed579`).
 - Shorten the Google Developer POOL labels in the narrow usage matrix to
   `googledev/djbclark` and `googledev/t-e` (the account's local part, mapped
   through the OpenCode Go key labels, instead of `gmail` / the full email), and
-  drop the SCOPE email from a folded label when it only repeats the account.
-  Provider ids and JSON are unchanged.
+  drop the SCOPE email from a folded label when it only repeats the account
+  (`5c4302e`). Provider ids and JSON are unchanged.
 - Show the Google Developer credit expiry countdown in the real table
   (`59d left (2027-01-28) · ↓ $300.00`): the prepaid alert row that stands in
   for the account now carries it, it leads the note so the operator notice
   cannot clip it, and only an explicit `expires_at` counts down (a prepaid
-  wallet's window reset no longer reads as an expiry).
+  wallet's window reset no longer reads as an expiry) (`62310b6`, `7a32b46`).
 - Keep a config-recorded Cloud Billing welcome credit when Chrome cannot be
   read (no `browser-cookie3`, or macOS privacy denies the profile folder), and
-  keep CodexBar's other Google Developer accounts in that case.
+  keep CodexBar's other Google Developer accounts in that case (`7a32b46`).
 - `aiuse-test.sh` installs the `chrome-refresh` extra, so the working tree
-  reads Google Developer accounts like the Homebrew release does.
+  reads Google Developer accounts like the Homebrew release does (`7a32b46`).
 - A stopped Paseo daemon (often a restart in progress) is one line,
-  `paseo daemon not running (DAEMON_NOT_RUNNING)`, instead of a JSON dump.
+  `paseo daemon not running (DAEMON_NOT_RUNNING)`, instead of a JSON dump
+  (`7a32b46`).
 
 ## [5.6.2] - 2026-11-29
 
@@ -828,7 +838,7 @@ monthly_spend_limit = 100`). Anchors the spend meter in the `MONTH` column
   hydration expires, and `watch` survives a `brew upgrade`.
 
 [5.1.3]: https://github.com/djbclark/aiuse/compare/v5.1.2...v5.1.3
-[Unreleased]: https://github.com/djbclark/aiuse/compare/v5.6.2...HEAD
+[5.7.0]: https://github.com/djbclark/aiuse/compare/v5.6.2...v5.7.0
 [5.6.2]: https://github.com/djbclark/aiuse/compare/v5.6.1...v5.6.2
 [5.6.1]: https://github.com/djbclark/aiuse/compare/v5.6.0...v5.6.1
 [5.6.0]: https://github.com/djbclark/aiuse/compare/v5.5.0...v5.6.0
