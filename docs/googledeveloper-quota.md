@@ -31,9 +31,34 @@ the countdown too.
   the collector reports an error and returns only the welcome credits.
 - **macOS privacy (TCC).** A process without Full Disk Access gets `EPERM` on
   `~/Library/Application Support/Google/Chrome`. That includes an agent running
-  under the Paseo daemon (2026-11-30). The collector reports `cannot read Chrome
-profiles` and returns only the welcome credits. To check the Developer Program
-  row, run the command from the operator's terminal.
+  under the Paseo daemon (2026-11-30). The collector then reports `cannot read
+Chrome profiles` and serves the cache below.
+
+## Cache and `aiuse --update-cache`
+
+Every successful live Chrome read, in any process, rewrites
+`~/.local/state/aiuse/google-developer-credits.json` (`$XDG_STATE_HOME`, or
+`$AIUSE_GOOGLE_DEVELOPER_CACHE`; mode 0600; temp file plus `os.replace`). It
+holds the **parsed result only**: per account `email`, `balance_usd`,
+`granted`, `currency`, `expires_at`, `collected_at`, `reset_description`, plus
+`schema_version` and `written_at`. Cookies, the page token and page bodies are
+never written: a cookie cache would put live Google session credentials on disk.
+
+When Chrome cannot be read, the cached accounts become rows whose
+`collected_at` is the time of the live read (so the usual age marking applies),
+with the note "Cached from DATE; refresh with `aiuse --update-cache` in a
+terminal outside Paseo". The error row stays so the cross-check still explains
+why. A credit whose `expires_at` has passed is not served. A cache older than
+`[collectors.google_developer] cache_max_age_days` (default 7) is still shown,
+with a "Stale cache" note. Welcome-credit rows behave as before: an account that
+has a row (live or cached) does not also get its welcome credit row.
+
+To refresh, run `aiuse --update-cache` from Terminal or iTerm with Full Disk
+Access, not inside a Paseo agent. It reads Chrome live, rewrites the cache and
+prints each account with its expiry date. Exit 0 on success, 1 when Chrome
+cannot be read, no credit is found, or the collector is disabled
+(`[disabled_services]` is honoured, never overridden). It writes no snapshot,
+ledger or `latest.json`.
 
 ## CodexBar fallback
 

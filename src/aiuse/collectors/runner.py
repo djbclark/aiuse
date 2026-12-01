@@ -188,6 +188,15 @@ def _welcome_credits(collectors_cfg: dict[str, Any]) -> list[dict[str, Any]]:
     return [item for item in raw if isinstance(item, dict)]
 
 
+def _cache_max_age_days(collectors_cfg: dict[str, Any]) -> float:
+    """``[collectors.google_developer] cache_max_age_days`` (default 7)."""
+    entry = collectors_cfg.get("google_developer")
+    raw = entry.get("cache_max_age_days") if isinstance(entry, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw < 0:
+        return 7.0
+    return float(raw)
+
+
 def _provider_names(raw: Any) -> frozenset[str]:
     """Provider ids from a TOML list or a comma-separated string."""
     if isinstance(raw, str):
@@ -368,6 +377,7 @@ def _run_collectors(
                     collect_google_developer,
                     timeout=timeout_for(config, "google_developer"),
                     welcome_credits=_welcome_credits(collectors_cfg),
+                    cache_max_age_days=_cache_max_age_days(collectors_cfg),
                 ),
             )
         )

@@ -23,6 +23,13 @@ Releases before 3.9.0 are in the
   (`aiuse/buildinfo.py`), so `Collected by aiuse ...`, `aiuse_version` in
   `--json` and every persisted record pick it up; no schema bump.
 
+### Added
+
+- Cache the parsed Google Developer Program credits (never cookies) after every
+  successful Chrome read and serve them, marked cached or stale, when a process
+  without Full Disk Access cannot read Chrome; `aiuse --update-cache` refreshes
+  the cache from a terminal that can.
+
 ### Fixed
 
 - Shorten the Google Developer POOL labels in the narrow usage matrix to

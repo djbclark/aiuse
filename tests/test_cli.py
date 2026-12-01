@@ -741,3 +741,34 @@ def test_run_collectors_shuts_down_pool_without_waiting_on_keyboard_interrupt(mo
         )
 
     assert shutdown_calls == [(False, True)]
+
+
+def test_update_cache_exit_codes(monkeypatch, tmp_path, capsys):
+    import aiuse.collectors.google_developer as collector
+    from aiuse.cli import main
+    from aiuse.models import AccountUsage, utcnow
+
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    row = AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account="a@example.com",
+        expires_at=utcnow(),
+    )
+    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0: ([row], None))
+    assert main(["--update-cache", "--config", str(config)]) == 0
+    assert "a@example.com" in capsys.readouterr().out
+
+    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0: ([], "cannot read Chrome profiles"))
+    assert main(["--update-cache", "--config", str(config)]) == 1
+    err = capsys.readouterr().err
+    assert "Full Disk Access" in err and "Paseo" in err
+
+    def must_not_run(timeout=30.0):
+        raise AssertionError("update_cache must not run for a disabled collector")
+
+    config.write_text('[disabled_services]\ngoogledeveloper = "off"\n', encoding="utf-8")
+    monkeypatch.setattr(collector, "update_cache", must_not_run)
+    assert main(["--update-cache", "--config", str(config)]) == 1
+    assert "disabled" in capsys.readouterr().err

@@ -70,6 +70,7 @@ def no_real_google_session(tmp_path, monkeypatch):
 
     monkeypatch.setattr(google_developer, "_CHROME_ROOT", tmp_path / "chrome")
     monkeypatch.setattr(google_developer, "_gcloud_account", lambda: None)
+    monkeypatch.setenv("AIUSE_GOOGLE_DEVELOPER_CACHE", str(tmp_path / "google-developer-credits.json"))
 
 
 @pytest.fixture(autouse=True)

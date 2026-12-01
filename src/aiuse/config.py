@@ -415,7 +415,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "openrouter": {"enabled": True},
         "deepseek": {"enabled": True},
         # Every signed-in Google Developer Program credit, not just the first.
-        "google_developer": {"enabled": True},
+        "google_developer": {"enabled": True, "cache_max_age_days": 7},
         "rfab": {"enabled": True},
         "clinepass": {"enabled": True},
     },
@@ -564,6 +564,7 @@ KNOWN_COLLECTOR_ENTRY_KEYS = frozenset(
         "timeout_backoff",
         "log_dir",
         "max_age_hours",
+        "cache_max_age_days",
         "use_cache",
         "max_cache_age_seconds",
         "max_cache_age",
