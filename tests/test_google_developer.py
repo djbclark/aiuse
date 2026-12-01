@@ -246,3 +246,181 @@ def test_benefit_credit_carries_its_expiry_for_the_countdown():
     assert account is not None
     assert account.expires_at is not None
     assert account.expires_at == account.windows[0].resets_at
+
+
+# --- parsed-result cache ----------------------------------------------------
+
+
+def _live_chrome(monkeypatch, collector, *, left: float = 87.0):
+    """A readable Chrome whose one account holds the credit."""
+    import json
+
+    payload = json.dumps([[_credit(100, left)]])
+    body = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', payload]])}\n"
+    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda: ["SID=SECRETCOOKIE"])
+    monkeypatch.setattr(
+        collector,
+        "_get",
+        lambda url, cookie, timeout: (
+            '"SNlM0e":"SECRETTOKEN","oPEP7c":"djbclark@gmail.com"' if "authuser=0" in url else None
+        ),
+    )
+    monkeypatch.setattr(collector, "_post_benefits", lambda index, token, cookie, timeout: body)
+
+
+def _deny_chrome(monkeypatch, collector):
+    from aiuse.collectors.base import CollectorError
+
+    def deny():
+        raise CollectorError(
+            "cannot read Chrome profiles (Operation not permitted); grant this terminal Full Disk Access"
+        )
+
+    monkeypatch.setattr(collector, "_chrome_cookie_header", deny)
+
+
+def _rewrite_cache(collector, **changes):
+    import json
+
+    path = collector.cache_path()
+    data = json.loads(path.read_text("utf-8"))
+    for key, value in changes.items():
+        if key.startswith("entry_"):
+            data["accounts"][0][key[len("entry_") :]] = value
+        else:
+            data[key] = value
+    path.write_text(json.dumps(data), "utf-8")
+
+
+def test_live_read_writes_the_cache_without_cookie_or_token(monkeypatch):
+    import json
+    import stat
+
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    rows = collector.collect_google_developer()
+    assert [row.account for row in rows] == ["djbclark@gmail.com"]
+    path = collector.cache_path()
+    text = path.read_text("utf-8")
+    assert "SECRETCOOKIE" not in text and "SECRETTOKEN" not in text
+    data = json.loads(text)
+    assert set(data) == {"schema_version", "written_at", "accounts"}
+    entry = data["accounts"][0]
+    assert set(entry) == {
+        "email",
+        "balance_usd",
+        "granted",
+        "currency",
+        "expires_at",
+        "collected_at",
+        "reset_description",
+    }
+    assert entry["balance_usd"] == 87 and entry["granted"] == 100 and entry["currency"] == "USD"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    # the atomic write leaves no temp file behind
+    assert [p.name for p in path.parent.iterdir() if p.name.startswith(".google")] == []
+
+
+def test_denied_chrome_serves_the_cache_with_note_and_error_row(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    _deny_chrome(monkeypatch, collector)
+    rows = collector.collect_google_developer()
+    errors = [row for row in rows if row.error]
+    cached = [row for row in rows if row.account == "djbclark@gmail.com"]
+    assert len(errors) == 1 and "Full Disk Access" in errors[0].error
+    assert len(cached) == 1
+    row = cached[0]
+    assert row.balance_usd == 87
+    assert row.windows[0].refill_capacity == 100
+    assert row.expires_at is not None
+    assert row.collected_at is not None and row.collected_at <= utcnow()
+    assert any(note.startswith("Cached from ") and "aiuse --update-cache" in note for note in row.notes)
+    assert not any("Stale" in note for note in row.notes)
+
+
+def test_cached_row_keeps_the_original_collected_time(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    old = utcnow() - timedelta(days=2)
+    _rewrite_cache(collector, entry_collected_at=old.isoformat())
+    _deny_chrome(monkeypatch, collector)
+    row = next(r for r in collector.collect_google_developer() if r.account)
+    assert row.collected_at == old
+
+
+def test_stale_cache_is_still_served_but_says_so(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    _rewrite_cache(collector, written_at=(utcnow() - timedelta(days=9)).isoformat())
+    _deny_chrome(monkeypatch, collector)
+    row = next(r for r in collector.collect_google_developer() if r.account)
+    assert any(note.startswith("Stale cache") for note in row.notes)
+    row = next(r for r in collector.collect_google_developer(cache_max_age_days=30) if r.account)
+    assert not any("Stale" in note for note in row.notes)
+
+
+def test_expired_credit_is_not_served_from_cache(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    _rewrite_cache(collector, entry_expires_at=(utcnow() - timedelta(days=1)).isoformat())
+    _deny_chrome(monkeypatch, collector)
+    rows = collector.collect_google_developer()
+    assert [row.account for row in rows if row.account] == []
+    assert len([row for row in rows if row.error]) == 1
+
+
+def test_cached_account_suppresses_only_its_own_welcome_credit(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    _deny_chrome(monkeypatch, collector)
+    monkeypatch.setattr(collector, "_gcloud_account", lambda: "technoeuphora@gmail.com")
+    rows = collector.collect_google_developer(
+        welcome_credits=[
+            {"account": "djbclark@gmail.com", "remaining_usd": 10, "original_usd": 10},
+            {"account": "technoeuphora@gmail.com", "remaining_usd": 300, "original_usd": 300},
+        ]
+    )
+    assert sorted(row.account for row in rows if row.account) == ["djbclark@gmail.com", "technoeuphora@gmail.com"]
+    assert next(r for r in rows if r.account == "djbclark@gmail.com").balance_usd == 87
+
+
+def test_failed_read_never_clobbers_the_cache(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    before = collector.cache_path().read_text("utf-8")
+    _deny_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    assert collector.cache_path().read_text("utf-8") == before
+
+
+def test_corrupt_cache_reads_as_empty(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    collector.cache_path().write_text("{not json", "utf-8")
+    _deny_chrome(monkeypatch, collector)
+    rows = collector.collect_google_developer()
+    assert [row.account for row in rows if row.account] == []
+
+
+def test_update_cache_reports_the_error_instead_of_serving_the_cache(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    collector.collect_google_developer()
+    _deny_chrome(monkeypatch, collector)
+    accounts, error = collector.update_cache()
+    assert accounts == [] and error is not None and "Full Disk Access" in error

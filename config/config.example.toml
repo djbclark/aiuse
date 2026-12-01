@@ -192,6 +192,11 @@
 # Every signed-in Google Developer Program monthly Cloud credit, read from
 # Chrome (CodexBar keeps only the first applied one). Needs the chrome-refresh extra.
 # enabled = true
+# A process without Full Disk Access (an agent under a daemon) cannot read Chrome, so
+# every successful read caches the parsed credit rows (never cookies) in
+# ~/.local/state/aiuse/google-developer-credits.json. Refresh from a normal terminal with
+# `aiuse --update-cache`; a cache older than this many days is served with a stale note.
+# cache_max_age_days = 7
 # Cloud Billing welcome credits are not in that response and the billing API
 # has no credits method, so record the credits-page figure here:
 # [[collectors.google_developer.welcome_credits]]

@@ -301,6 +301,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--update-cache",
+        action="store_true",
+        help=(
+            "Read Chrome now and refresh the cached Google Developer Program credits "
+            "(parsed rows only, no cookies). Run it from a terminal with Full Disk Access, "
+            "not inside a Paseo agent. Writes no snapshot; honours [disabled_services]."
+        ),
+    )
+    p.add_argument(
         "--no-color",
         action="store_true",
         help="Disable ANSI colors in pretty output (classic string path)",
@@ -597,6 +606,8 @@ def _main_inner(argv: list[str] | None = None) -> int:
         return _run_available(args)
     if getattr(args, "usage_sources", False):
         return _run_usage_sources(args)
+    if getattr(args, "update_cache", False):
+        return _run_update_cache(args)
     config = load_config(args.config)
     _apply_cli_overrides(config, args)
     for warning in selection_warnings(config):
@@ -1206,6 +1217,42 @@ def _run_usage_sources(args: argparse.Namespace) -> int:
         print(json.dumps(report, indent=2, default=str))
         return 0
     print(render_usage_sources(report), end="")
+    return 0
+
+
+def _run_update_cache(args: argparse.Namespace) -> int:
+    """`aiuse --update-cache` — refresh the cache-backed collectors from a terminal that can read Chrome."""
+    from aiuse.collectors.google_developer import cache_path, update_cache
+    from aiuse.collectors.runner import _enabled
+
+    config = load_config(args.config)
+    collectors_cfg = config.get("collectors") or {}
+    if "googledeveloper" in canonical_disabled_services(config) or not _enabled(collectors_cfg, "google_developer"):
+        print(
+            "error: the Google Developer Program collector is disabled "
+            "([disabled_services] or [collectors.google_developer]); nothing to update",
+            file=sys.stderr,
+        )
+        return 1
+    accounts, error = update_cache(timeout=timeout_for(config, "google_developer"))
+    if error is not None:
+        print(f"error: could not refresh the Google Developer Program cache: {error}", file=sys.stderr)
+        print(
+            "Run `aiuse --update-cache` from Terminal or iTerm with Full Disk Access, "
+            "not inside a Paseo agent or other daemon-run process.",
+            file=sys.stderr,
+        )
+        return 1
+    if not accounts:
+        print(
+            "error: Chrome was readable but no Google Developer Program credit was found; cache not changed",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Google Developer Program credits cached ({len(accounts)} account(s)) in {cache_path()}:")
+    for item in accounts:
+        expiry = item.expires_at.date().isoformat() if item.expires_at else "no expiry"
+        print(f"  {item.account}: expires {expiry}")
     return 0
 
 

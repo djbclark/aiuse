@@ -12,6 +12,13 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+### Added
+
+- Cache the parsed Google Developer Program credits (never cookies) after every
+  successful Chrome read and serve them, marked cached or stale, when a process
+  without Full Disk Access cannot read Chrome; `aiuse --update-cache` refreshes
+  the cache from a terminal that can.
+
 ### Fixed
 
 - Show the Google Developer credit expiry countdown in the real table

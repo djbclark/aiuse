@@ -10,13 +10,15 @@ and returns one row per account that has the credit.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,28 +34,74 @@ _CREDIT_TYPE = 19
 _PAGE_VALUE = re.compile(r'"(SNlM0e|oPEP7c)":("(?:[^"\\]|\\.)*")')
 
 
+_CACHE_SCHEMA = 1
+_DEFAULT_CACHE_MAX_AGE_DAYS = 7.0
+_UPDATE_HINT = "refresh with `aiuse --update-cache` in a terminal outside Paseo"
+
+
+def cache_path() -> Path:
+    """Where the parsed credit rows are kept between runs.
+
+    Only the parsed result is stored (never a cookie, token or page body).
+    """
+    override = os.environ.get("AIUSE_GOOGLE_DEVELOPER_CACHE")
+    if override:
+        return Path(override)
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return base / "aiuse" / "google-developer-credits.json"
+
+
 def collect_google_developer(
     *,
     timeout: float = 30.0,
     welcome_credits: list[dict[str, Any]] | None = None,
+    cache_max_age_days: float = _DEFAULT_CACHE_MAX_AGE_DAYS,
 ) -> list[AccountUsage]:
     """One ``googledeveloper`` row per signed-in account that holds the credit.
 
     Also one row per Cloud Billing welcome credit (``gcloud billing``). The
     Developer Program benefits page only has the current monthly grant, so a
     free-trial credit such as the $300 on technoeuphora never appears there.
+
+    A successful Chrome read refreshes the parsed-result cache. When Chrome
+    cannot be read (no Full Disk Access, missing library), the cached rows are
+    served with their original ``collected_at`` and the error row is kept.
     """
+    now = utcnow()
+    live, error = _live_accounts(timeout, now)
+    found: list[AccountUsage] = []
+    if error is not None:
+        found.append(_error(error))
+        live = _cached_accounts(now, cache_max_age_days)
+    elif live:
+        _write_cache(live, now)
+    seen = {item.account.casefold() for item in live if item.account}
+    found.extend(live)
+    found.extend(_billing_welcome_credits(seen, now, welcome_credits or []))
+    return found
+
+
+def update_cache(*, timeout: float = 30.0) -> tuple[list[AccountUsage], str | None]:
+    """Read Chrome now and rewrite the cache: ``(accounts, error)``.
+
+    Never serves the old cache, so a failure to read Chrome is reported rather
+    than hidden. An empty, error-free read leaves the cache untouched.
+    """
+    now = utcnow()
+    live, error = _live_accounts(timeout, now)
+    if error is None and live:
+        _write_cache(live, now)
+    return live, error
+
+
+def _live_accounts(timeout: float, now: datetime) -> tuple[list[AccountUsage], str | None]:
+    """Accounts read from the benefits page with Chrome cookies, or an error text."""
     found: list[AccountUsage] = []
     seen: set[str] = set()
-    now = utcnow()
     try:
-        headers = _chrome_cookie_header()
+        headers = _chrome_cookie_header() or []
     except CollectorError as exc:
-        # Still report config-recorded welcome credits: they need no cookie.
-        found.append(_error(str(exc)))
-        headers = []
-    if not headers:
-        headers = []
+        return [], str(exc)
     for header in headers:
         for index in range(_MAX_ACCOUNTS):
             page = _get(f"{_ORIGIN}/benefits?authuser={index}", header, timeout=timeout)
@@ -72,8 +120,118 @@ def collect_google_developer(
                 continue
             seen.add(email.casefold())
             found.append(account)
-    found.extend(_billing_welcome_credits(seen, now, welcome_credits or []))
-    return found
+    return found, None
+
+
+def _cache_entry(account: AccountUsage) -> dict[str, Any]:
+    window = account.windows[0] if account.windows else None
+    raw = window.raw if window is not None and isinstance(window.raw, dict) else {}
+    return {
+        "email": account.account,
+        "balance_usd": account.balance_usd,
+        "granted": window.refill_capacity if window is not None else None,
+        "currency": raw.get("currency") if window is not None else None,
+        "expires_at": account.expires_at.isoformat() if account.expires_at else None,
+        "collected_at": account.collected_at.isoformat() if account.collected_at else None,
+        "reset_description": window.reset_description if window is not None else None,
+    }
+
+
+def _write_cache(accounts: list[AccountUsage], now: datetime) -> None:
+    """Atomically rewrite the cache (0600). A failure to write is never fatal."""
+    payload = {
+        "schema_version": _CACHE_SCHEMA,
+        "written_at": now.isoformat(),
+        "accounts": [_cache_entry(item) for item in accounts if item.account],
+    }
+    target = cache_path()
+    tmp_name: str | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+            handle.write("\n")
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, target)
+        tmp_name = None
+    except OSError:
+        pass
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _cached_accounts(now: datetime, max_age_days: float) -> list[AccountUsage]:
+    """Cached credit rows: not yet expired, ``collected_at`` as originally read."""
+    try:
+        data = json.loads(cache_path().read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or data.get("schema_version") != _CACHE_SCHEMA:
+        return []
+    entries = data.get("accounts")
+    written = _parse_time(data.get("written_at"))
+    if not isinstance(entries, list) or written is None:
+        return []
+    stale = max_age_days > 0 and now - written > timedelta(days=max_age_days)
+    rows: list[AccountUsage] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        email = entry.get("email")
+        if not isinstance(email, str) or not email:
+            continue
+        expires = _parse_time(entry.get("expires_at"))
+        if expires is not None and expires <= now:
+            continue
+        collected = _parse_time(entry.get("collected_at")) or written
+        when = collected.date().isoformat()
+        if stale:
+            note = f"Stale cache from {when} (older than {max_age_days:g} days); {_UPDATE_HINT}."
+        else:
+            note = f"Cached from {when}; {_UPDATE_HINT}."
+        row = _account_from_cache(entry, email, expires, collected)
+        row.notes.append(note)
+        rows.append(row)
+    return rows
+
+
+def _account_from_cache(
+    entry: dict[str, Any], email: str, expires: datetime | None, collected: datetime
+) -> AccountUsage:
+    left = _money_number(entry.get("balance_usd"))
+    granted = _money_number(entry.get("granted"))
+    if left is None or granted is None or granted <= 0:
+        # Credit that was not applied to a billing account yet.
+        return AccountUsage(
+            source="google_developer",
+            provider="googledeveloper",
+            account=email,
+            plan="Browser session",
+            billing_kind=BillingKind.PREPAID_BALANCE,
+            notes=[
+                "Google Developer Program monthly Gen AI & Cloud credit.",
+                "Credit is not applied to a billing account yet (me.developers.google.com/benefits).",
+            ],
+            collected_at=collected,
+        )
+    raw_currency = entry.get("currency")
+    currency = raw_currency if isinstance(raw_currency, str) and raw_currency else "USD"
+    return _credit_account(email, currency, granted, left, expires, collected)
 
 
 def _billing_welcome_credits(
@@ -363,11 +521,21 @@ def _account_from_credit(email: str, credit: list[Any], now: datetime) -> Accoun
     remaining = _money(billing[1] if len(billing) > 1 else None)
     if granted is None or remaining is None or granted[0] != remaining[0] or granted[1] <= 0:
         return None
-    currency, granted_amount = granted
-    left = max(0.0, remaining[1])
+    expires = _unix_date(offer[1] if len(offer) > 1 else None)
+    return _credit_account(email, granted[0], granted[1], max(0.0, remaining[1]), expires, now)
+
+
+def _credit_account(
+    email: str,
+    currency: str,
+    granted_amount: float,
+    left: float,
+    expires: datetime | None,
+    collected_at: datetime,
+) -> AccountUsage:
+    notes = ["Google Developer Program monthly Gen AI & Cloud credit."]
     if currency != "USD":
         notes.append(f"Grant currency is {currency}; shown as reported, not converted.")
-    expires = _unix_date(offer[1] if len(offer) > 1 else None)
     description = f"${left:.2f} of ${granted_amount:.2f} left"
     if expires is not None:
         description += f" · Expires {expires.date().isoformat()}"
@@ -393,7 +561,7 @@ def _account_from_credit(email: str, credit: list[Any], now: datetime) -> Accoun
         windows=[window],
         balance_usd=left,
         notes=notes,
-        collected_at=now,
+        collected_at=collected_at,
     )
 
 
