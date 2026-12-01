@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 
@@ -686,7 +687,12 @@ def test_run_collectors_shuts_down_pool_without_waiting_on_keyboard_interrupt(mo
     shutdown_calls: list[tuple[bool, bool]] = []
 
     class FakeFuture:
-        def result(self):
+        def __init__(self):
+            self._condition = threading.Condition()
+            self._state = "FINISHED"
+            self._waiters: list = []
+
+        def result(self, timeout=None):
             raise KeyboardInterrupt
 
     class FakePool:

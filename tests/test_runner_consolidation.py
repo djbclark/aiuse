@@ -682,6 +682,7 @@ _ALL_COLLECTORS = (
     "bailian",
     "acp",
     "paseo",
+    "google_developer",
 )
 
 

@@ -204,8 +204,11 @@ def _chrome_cookie_header() -> list[str] | None:
             continue
         try:
             jar = browser_cookie3.chrome(cookie_file=str(cookie_file), domain_name="google.com")
-        except Exception as exc:  # noqa: BLE001 — library text can name a path, never a value
-            raise CollectorError(f"could not read Chrome profile {profile!r} ({exc.__class__.__name__})") from exc
+        except Exception:
+            # A locked or unreadable profile is skipped, not fatal: this collector
+            # also runs inside tests and on machines with no Google session, and a
+            # profile Chrome currently holds open must not fail the whole collect.
+            continue
         pairs: list[str] = []
         seen: set[str] = set()
         for item in jar:

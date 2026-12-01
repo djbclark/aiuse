@@ -97,7 +97,7 @@ def test_run_collectors_restores_the_terminal_before_returning(monkeypatch):
     monkeypatch.setattr(runner, "save_stdin_tty", lambda: events.append("save") or "token")
     monkeypatch.setattr(runner, "restore_stdin_tty", lambda saved: events.append(f"restore:{saved}"))
 
-    def fake_inner(config):
+    def fake_inner(config, on_progress=None):
         events.append("collect")
         return "snapshot"
 
@@ -105,7 +105,7 @@ def test_run_collectors_restores_the_terminal_before_returning(monkeypatch):
     assert runner.run_collectors({}) == "snapshot"
     assert events == ["save", "collect", "restore:token"]
 
-    def failing_inner(config):
+    def failing_inner(config, on_progress=None):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(runner, "_run_collectors", failing_inner)

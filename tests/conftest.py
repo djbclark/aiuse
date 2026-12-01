@@ -60,6 +60,19 @@ DEFAULT_TEST_COLUMNS = "120"
 
 
 @pytest.fixture(autouse=True)
+def no_real_google_session(tmp_path, monkeypatch):
+    """Never read the developer's real Chrome cookies.
+
+    The Google Developer collector walks Chrome profiles and would otherwise add
+    the operator's own credits to any test that runs the collectors unstubbed.
+    """
+    from aiuse.collectors import google_developer
+
+    monkeypatch.setattr(google_developer, "_CHROME_ROOT", tmp_path / "chrome")
+    monkeypatch.setattr(google_developer, "_gcloud_account", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def deterministic_terminal_width(monkeypatch):
     """Pin ``$COLUMNS`` so renderer output does not depend on the dev's terminal.
 
