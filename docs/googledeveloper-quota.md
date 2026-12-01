@@ -33,24 +33,24 @@ the countdown too.
   `~/Library/Application Support/Google/Chrome`. That includes an agent running
   under the Paseo daemon (2026-11-30). The collector then reports `cannot read
 Chrome profiles` and serves the cache below.
-- **Passive sign-in needs a cookie jar (2026-11-30).** Every profile decrypted
-  fine (`SID`, `__Secure-1PSID`, `__Secure-1PSIDTS`, `SAPISID` all present) yet
-  each benefits page came back signed out: title "Google Developer Program",
-  `WIZ_global_data` but no `SNlM0e` / `oPEP7c`. The host-only `OSID` cookie for
-  `me.developers.google.com` was missing in every profile. Chrome gets it from
-  Google's passive sign-in: the benefits host redirects to accounts.google.com,
-  which redirects back with a parameter whose response `Set-Cookie`s `OSID`, and
-  `/benefits` is then served signed in. A fixed `Cookie:` header follows the
-  redirects but drops that `Set-Cookie`. The collector now keeps one
-  `http.cookiejar.CookieJar` per profile (all `google.com` cookies, including
-  accounts.google.com's host-only ones) and fetches with `HTTPCookieProcessor`,
-  so the jar's own RFC 6265 matching picks cookies per request and the minted
-  `OSID` carries over to `authuser=1..7` and the data POST. The jar lives in
-  memory only. A page that still has no account notes `OSID after fetch: yes/no`.
+- **Chrome DBSC (`__Secure-*PSIDTS` short-lived rotation, verified 2026-12-01).**
+  Chrome on macOS binds Google sessions with Device Bound Session Credentials
+  (DBSC), rotating `__Secure-1PSIDTS` / `__Secure-3PSIDTS` on a short server-side
+  lifetime even though SQLite records `expires_utc` a year ahead. External cookie
+  readers (`aiuse`, `CodexBar`) cannot sign a `RotateBoundCookies` challenge, so
+  once a Chrome profile sits idle past that lifetime Google serves the signed-out
+  benefits page (title "Google Developer Program", `WIZ_global_data`, no `SNlM0e`
+  or `oPEP7c`) — even though every cookie decrypts cleanly. Visiting any Google
+  URL in that Chrome profile lets Chrome rotate `PSIDTS`, after which the benefits
+  page responds signed in directly (`HTTP 200`, no `OSID` needed). The collector
+  still keeps one in-memory `http.cookiejar.CookieJar` per profile (for RFC 6265
+  host matching and any passive sign-in redirect), reads `last_update_utc`
+  metadata from Chrome's `Cookies` DB (never cookie values), and flags stale
+  profiles in `--update-cache` notes with the `PSIDTS` rotation age.
 
 ## Cache and `aiuse --update-cache`
 
-Every successful live Chrome read, in any process, rewrites
+Every successful live Chrome read, in any process, merges its results into
 `~/.local/state/aiuse/google-developer-credits.json` (`$XDG_STATE_HOME`, or
 `$AIUSE_GOOGLE_DEVELOPER_CACHE`; mode 0600; temp file plus `os.replace`). It
 holds the **parsed result only**: per account `email`, `balance_usd`,
@@ -58,22 +58,29 @@ holds the **parsed result only**: per account `email`, `balance_usd`,
 `schema_version` and `written_at`. Cookies, the page token and page bodies are
 never written: a cookie cache would put live Google session credentials on disk.
 
-When Chrome cannot be read, the cached accounts become rows whose
-`collected_at` is the time of the live read (so the usual age marking applies),
-with the note "Cached from DATE; refresh with `aiuse --update-cache` in a
-terminal outside Paseo". The error row stays so the cross-check still explains
-why. A credit whose `expires_at` has passed is not served. A cache older than
-`[collectors.google_developer] cache_max_age_days` (default 7) is still shown,
-with a "Stale cache" note. Welcome-credit rows behave as before: an account that
-has a row (live or cached) does not also get its welcome credit row.
+Because DBSC cookies go stale per profile when a Chrome profile is idle, cache
+writes **merge by account**: freshly read credits replace their entries, signed-in
+accounts confirmed to hold no credit are removed, and non-expired cached credits
+for profiles that were stale/unread during the run are preserved. When Chrome
+cannot be read (e.g. Paseo TCC) or a profile's DBSC cookies are stale, the cached
+accounts become rows whose `collected_at` is the time of the live read (so the
+usual age marking applies), with the note "Cached from DATE; refresh with
+`aiuse --update-cache` in a terminal outside Paseo". When Chrome itself is
+unreadable, the error row stays so the cross-check still explains why. A credit
+whose `expires_at` has passed is not served. A cache (or individual merged entry)
+older than `[collectors.google_developer] cache_max_age_days` (default 7) is still
+shown, with a "Stale cache" note. Welcome-credit rows behave as before: an account
+that has a row (live or cached) does not also get its welcome credit row.
 
-To refresh, run `aiuse --update-cache` from Terminal or iTerm with Full Disk
-Access, not inside a Paseo agent. It reads Chrome live, rewrites the cache and
-prints each account with its expiry date. It also prints, on stderr, one line per
-Chrome profile (every `Default` and `Profile N` folder plus any profile Chrome's
-`Local State` lists) and per signed-in account: cookies unreadable and why, no
-Google cookies, no signed-in account, no credit, or credit found. Cookie values
-are never printed. Exit 0 on success, 1 when Chrome
+To refresh a profile, open any Google tab in that Chrome profile (so Chrome
+rotates its DBSC `PSIDTS` cookie), then run `aiuse --update-cache` from Terminal
+or iTerm with Full Disk Access, not inside a Paseo agent. It reads Chrome live,
+updates the cache and prints each newly read account with its expiry date. It
+also prints, on stderr, one line per Chrome profile (every `Default` and
+`Profile N` folder plus any profile Chrome's `Local State` lists) and per
+signed-in account: cookies unreadable and why, no Google cookies, `PSIDTS`
+rotation age / DBSC staleness hint, no signed-in account, no credit, or credit
+found. Cookie values are never printed. Exit 0 on success, 1 when Chrome
 cannot be read, no credit is found, or the collector is disabled
 (`[disabled_services]` is honoured, never overridden). It writes no snapshot,
 ledger or `latest.json`.

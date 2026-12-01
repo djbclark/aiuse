@@ -674,3 +674,177 @@ def test_page_summary_names_a_sign_in_page_without_its_body():
     summary = _page_summary(page)
     assert "'Sign in - Google Accounts'" in summary and "sign-in page" in summary
     assert "href" not in summary
+
+
+def test_live_accounts_stops_when_no_credit_email_repeats_across_authuser(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    get_calls: list[str] = []
+    post_calls: list[int] = []
+    empty_rpc = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', json.dumps([[]])]])}\n"
+
+    def fake_get(url, session, *, timeout):
+        get_calls.append(url)
+        return '"SNlM0e":"TOK","oPEP7c":"nocredit@example.com"'
+
+    def fake_post(index, token, session, *, timeout):
+        post_calls.append(index)
+        return empty_rpc
+
+    monkeypatch.setattr(collector, "_chrome_sessions", lambda notes=None: ["sess"])
+    monkeypatch.setattr(collector, "_get", fake_get)
+    monkeypatch.setattr(collector, "_post_benefits", fake_post)
+
+    notes: list[str] = []
+    confirmed_absent: set[str] = set()
+    accounts, error = collector._live_accounts(5.0, utcnow(), notes, confirmed_absent=confirmed_absent)
+    assert error is None and accounts == []
+    # authuser=0 is queried; authuser=1 repeats the same email so the loop breaks immediately.
+    assert len(get_calls) == 2
+    assert post_calls == [0]
+    assert confirmed_absent == {"nocredit@example.com"}
+    assert notes == ["cookie set 1 authuser=0: nocredit@example.com: no Developer Program credit found"]
+
+
+def test_live_accounts_checks_higher_authuser_after_duplicate_email_from_earlier_profile(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    payload = json.dumps([[_credit(100, 75)]])
+    credit_rpc = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', payload]])}\n"
+
+    def fake_get(url, session, *, timeout):
+        if session == "s1":
+            return '"SNlM0e":"T1","oPEP7c":"a@example.com"'
+        if "authuser=0" in url:
+            return '"SNlM0e":"T2","oPEP7c":"a@example.com"'
+        if "authuser=1" in url:
+            return '"SNlM0e":"T3","oPEP7c":"b@example.com"'
+        return '"SNlM0e":"T2","oPEP7c":"a@example.com"'
+
+    monkeypatch.setattr(collector, "_chrome_sessions", lambda notes=None: ["s1", "s2"])
+    monkeypatch.setattr(collector, "_get", fake_get)
+    monkeypatch.setattr(collector, "_post_benefits", lambda index, token, session, timeout: credit_rpc)
+
+    accounts, error = collector._live_accounts(5.0, utcnow())
+    assert error is None
+    assert [row.account for row in accounts] == ["a@example.com", "b@example.com"]
+
+
+def test_partial_dbsc_stale_run_merges_cache_and_serves_cached_rows_without_error(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    def rpc_for(left: float) -> str:
+        return f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', json.dumps([[_credit(100, left)]])]])}\n"
+
+    empty_rpc = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', json.dumps([[]])]])}\n"
+
+    # Run 1: both profiles have fresh DBSC cookies and credits.
+    monkeypatch.setattr(collector, "_chrome_sessions", lambda notes=None: ["p1", "p2"])
+    monkeypatch.setattr(
+        collector,
+        "_get",
+        lambda url, session, timeout: (
+            '"SNlM0e":"T1","oPEP7c":"a@example.com"'
+            if session == "p1" and "authuser=0" in url
+            else '"SNlM0e":"T2","oPEP7c":"b@example.com"'
+            if session == "p2" and "authuser=0" in url
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        collector,
+        "_post_benefits",
+        lambda index, token, session, timeout: rpc_for(90.0 if session == "p1" else 40.0),
+    )
+    rows = collector.collect_google_developer()
+    assert sorted((r.account, r.balance_usd) for r in rows) == [("a@example.com", 90.0), ("b@example.com", 40.0)]
+
+    # Run 2: p1 refreshes (balance 60), p2 is DBSC-stale (signed-out page, no error).
+    monkeypatch.setattr(
+        collector,
+        "_get",
+        lambda url, session, timeout: (
+            '"SNlM0e":"T1","oPEP7c":"a@example.com"'
+            if session == "p1" and "authuser=0" in url
+            else "<html><title>Google Developer Program</title></html>"
+            if session == "p2"
+            else None
+        ),
+    )
+    monkeypatch.setattr(collector, "_post_benefits", lambda index, token, session, timeout: rpc_for(60.0))
+    rows = collector.collect_google_developer()
+    by_email = {r.account: r for r in rows}
+    assert set(by_email) == {"a@example.com", "b@example.com"}
+    assert by_email["a@example.com"].balance_usd == 60.0
+    assert not any("Cached from " in n for n in by_email["a@example.com"].notes)
+    assert by_email["b@example.com"].balance_usd == 40.0
+    assert any("Cached from " in n for n in by_email["b@example.com"].notes)
+
+    # Run 3: all profiles are DBSC-stale (live=[], error=None); both cached rows still serve and cache is untouched.
+    before = collector.cache_path().read_text("utf-8")
+    monkeypatch.setattr(
+        collector, "_get", lambda url, session, timeout: "<html><title>Google Developer Program</title></html>"
+    )
+    rows = collector.collect_google_developer()
+    assert sorted((r.account, r.balance_usd) for r in rows) == [("a@example.com", 60.0), ("b@example.com", 40.0)]
+    assert collector.cache_path().read_text("utf-8") == before
+
+    # Run 4: p2 is signed in again and confirmed to have no credit -> dropped from cache and output.
+    monkeypatch.setattr(
+        collector,
+        "_get",
+        lambda url, session, timeout: (
+            '"SNlM0e":"T2","oPEP7c":"b@example.com"' if session == "p2" and "authuser=0" in url else "<html></html>"
+        ),
+    )
+    monkeypatch.setattr(collector, "_post_benefits", lambda index, token, session, timeout: empty_rpc)
+    rows = collector.collect_google_developer()
+    assert [r.account for r in rows] == ["a@example.com"]
+    saved = json.loads(collector.cache_path().read_text("utf-8"))
+    assert [entry["email"] for entry in saved["accounts"]] == ["a@example.com"]
+
+
+def test_psidts_age_diagnostics_report_stale_dbsc_without_leaking_values(tmp_path, monkeypatch):
+    import sqlite3
+    import types
+
+    import aiuse.collectors.google_developer as collector
+
+    root = tmp_path / "chrome-root"
+    (root / "Profile 5" / "Network").mkdir(parents=True)
+    db_path = root / "Profile 5" / "Network" / "Cookies"
+    con = sqlite3.connect(db_path)
+    try:
+        con.execute("CREATE TABLE cookies (host_key TEXT, name TEXT, last_update_utc INTEGER, value TEXT)")
+        stale_ts = int(((utcnow() - timedelta(hours=33)).timestamp() + collector._CHROME_EPOCH_OFFSET) * 1_000_000)
+        con.execute(
+            "INSERT INTO cookies VALUES (?, ?, ?, ?)",
+            (".google.com", "__Secure-1PSIDTS", stale_ts, "SECRETDBVALUE"),
+        )
+        con.commit()
+    finally:
+        con.close()
+    (root / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Profile 5": {"user_name": "stale@example.com"}}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(collector, "_CHROME_ROOT", root)
+    source = _jar(
+        _cookie(".google.com", "SID", "SECRETSID"),
+        _cookie(".google.com", "__Secure-1PSIDTS", "SECRETTS"),
+    )
+    monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=lambda **_: source))
+    monkeypatch.setattr(
+        collector,
+        "_get",
+        lambda url, session, timeout: "<html><title>Google Developer Program</title>WIZ_global_data</html>",
+    )
+
+    notes: list[str] = []
+    accounts, error = collector.update_cache(notes=notes)
+    assert error is None and accounts == []
+    text = "\n".join(notes)
+    assert "PSIDTS rotated 33h ago" in text
+    assert "cookie set 1 ('Profile 5', stale@example.com)" in text
+    assert "Chrome DBSC likely stale" in text
+    assert not any(secret in text for secret in ("SECRETDBVALUE", "SECRETSID", "SECRETTS"))

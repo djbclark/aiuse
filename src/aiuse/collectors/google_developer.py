@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import urllib.error
@@ -45,6 +46,28 @@ _PAGE_VALUE = re.compile(r'"(SNlM0e|oPEP7c)":("(?:[^"\\]|\\.)*")')
 _CACHE_SCHEMA = 1
 _DEFAULT_CACHE_MAX_AGE_DAYS = 7.0
 _UPDATE_HINT = "refresh with `aiuse --update-cache` in a terminal outside Paseo"
+# Seconds between the Windows/Chrome 1601-01-01 epoch and Unix 1970-01-01.
+_CHROME_EPOCH_OFFSET = 11_644_473_600
+# Chrome DBSC rotates __Secure-*PSIDTS on a short server-side lifetime; once a
+# profile sits idle past roughly an hour, Google may serve signed-out pages until
+# Chrome itself visits a Google URL in that profile to rotate the bound cookie.
+_PSIDTS_STALE_SECONDS = 3600.0
+
+
+class _ProfileCookieJar(http.cookiejar.CookieJar):
+    """In-memory cookie jar annotated with Chrome profile metadata (never cookie values)."""
+
+    def __init__(
+        self,
+        *,
+        profile: str | None = None,
+        profile_hint: str | None = None,
+        psidts_age_seconds: float | None = None,
+    ) -> None:
+        super().__init__()
+        self.profile = profile
+        self.profile_hint = profile_hint
+        self.psidts_age_seconds = psidts_age_seconds
 
 
 def cache_path() -> Path:
@@ -76,15 +99,26 @@ def collect_google_developer(
     served with their original ``collected_at`` and the error row is kept.
     """
     now = utcnow()
-    live, error = _live_accounts(timeout, now)
+    confirmed_absent: set[str] = set()
+    live, error = _live_accounts(timeout, now, confirmed_absent=confirmed_absent)
     found: list[AccountUsage] = []
     if error is not None:
         found.append(_error(error))
-        live = _cached_accounts(now, cache_max_age_days)
-    elif live:
-        _write_cache(live, now)
-    seen = {item.account.casefold() for item in live if item.account}
-    found.extend(live)
+        rows = _cached_accounts(now, cache_max_age_days)
+    else:
+        if live or confirmed_absent:
+            _write_cache(live, now, confirmed_absent=confirmed_absent)
+        live_keys = {item.account.casefold() for item in live if item.account}
+        cached_extra = [
+            item
+            for item in _cached_accounts(now, cache_max_age_days)
+            if item.account
+            and item.account.casefold() not in live_keys
+            and item.account.casefold() not in confirmed_absent
+        ]
+        rows = [*live, *cached_extra]
+    seen = {item.account.casefold() for item in rows if item.account}
+    found.extend(rows)
     found.extend(_billing_welcome_credits(seen, now, welcome_credits or []))
     return found
 
@@ -93,14 +127,18 @@ def update_cache(*, timeout: float = 30.0, notes: list[str] | None = None) -> tu
     """Read Chrome now and rewrite the cache: ``(accounts, error)``.
 
     Never serves the old cache, so a failure to read Chrome is reported rather
-    than hidden. An empty, error-free read leaves the cache untouched. ``notes``
+    than hidden. An empty, error-free read leaves the cache untouched unless a
+    signed-in account was confirmed to no longer hold a credit. ``notes``
     collects one line per Chrome profile and signed-in account (no cookie
     values), so the operator can see why an account was or was not read.
     """
     now = utcnow()
-    live, error = _live_accounts(timeout, now, notes)
-    if error is None and live:
-        _write_cache(live, now)
+    confirmed_absent: set[str] = set()
+    live, error = _live_accounts(timeout, now, notes, confirmed_absent=confirmed_absent)
+    if error is None and (live or confirmed_absent):
+        preserved = _write_cache(live, now, confirmed_absent=confirmed_absent)
+        for email in preserved:
+            _note(notes, f"preserved cached credit for {email} (profile not refreshed this run)")
     return live, error
 
 
@@ -110,17 +148,22 @@ def _note(notes: list[str] | None, text: str) -> None:
 
 
 def _live_accounts(
-    timeout: float, now: datetime, notes: list[str] | None = None
+    timeout: float,
+    now: datetime,
+    notes: list[str] | None = None,
+    *,
+    confirmed_absent: set[str] | None = None,
 ) -> tuple[list[AccountUsage], str | None]:
     """Accounts read from the benefits page with Chrome cookies, or an error text."""
     found: list[AccountUsage] = []
-    seen: set[str] = set()
+    checked: set[str] = set()
     try:
         sessions = _chrome_sessions(notes) or []
     except CollectorError as exc:
         return [], str(exc)
     for number, session in enumerate(sessions, start=1):
-        label = f"cookie set {number}"
+        label = _session_label(number, session)
+        profile_seen: set[str] = set()
         for index in range(_MAX_ACCOUNTS):
             page = _get(f"{_ORIGIN}/benefits?authuser={index}", session, timeout=timeout)
             if page is None:
@@ -134,21 +177,31 @@ def _live_accounts(
                     _note(
                         notes,
                         f"{label}: benefits page shows no signed-in account ({_page_summary(page)}"
-                        f"{_osid_summary(session)})",
+                        f"{_osid_summary(session)}{_psidts_stale_note(session)})",
                     )
                 break
-            if email.casefold() in seen:
+            key = email.casefold()
+            if key in profile_seen:
+                # Google falls back to authuser=0 once index passes the last
+                # signed-in account in this profile; stop instead of re-polling.
                 break
+            profile_seen.add(key)
+            if key in checked:
+                # Already queried in an earlier profile; keep advancing authuser
+                # in case this profile has another account at a higher index.
+                continue
+            checked.add(key)
             body = _post_benefits(index, token, session, timeout=timeout)
             credit = _credit_benefit(body) if body else None
             account = _account_from_credit(email, credit, now) if credit else None
             if account is None:
                 # Signed in, but no Developer Program credit. A configured Cloud
                 # Billing welcome credit for this same email may still apply.
+                if body and confirmed_absent is not None:
+                    confirmed_absent.add(key)
                 why = "no benefits response" if not body else "no Developer Program credit found"
                 _note(notes, f"{label} authuser={index}: {email}: {why}")
                 continue
-            seen.add(email.casefold())
             _note(notes, f"{label} authuser={index}: {email}: credit found")
             found.append(account)
     return found, None
@@ -168,12 +221,64 @@ def _cache_entry(account: AccountUsage) -> dict[str, Any]:
     }
 
 
-def _write_cache(accounts: list[AccountUsage], now: datetime) -> None:
-    """Atomically rewrite the cache (0600). A failure to write is never fatal."""
+def _read_raw_cache_entries(now: datetime) -> list[dict[str, Any]]:
+    """Non-expired raw entries currently stored in the cache file."""
+    try:
+        data = json.loads(cache_path().read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or data.get("schema_version") != _CACHE_SCHEMA:
+        return []
+    entries = data.get("accounts")
+    if not isinstance(entries, list):
+        return []
+    kept: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        email = entry.get("email")
+        if not isinstance(email, str) or not email:
+            continue
+        expires = _parse_time(entry.get("expires_at"))
+        if expires is not None and expires <= now:
+            continue
+        kept.append(entry)
+    return kept
+
+
+def _write_cache(
+    accounts: list[AccountUsage],
+    now: datetime,
+    *,
+    confirmed_absent: set[str] | None = None,
+) -> list[str]:
+    """Atomically merge and rewrite the cache (0600). Returns preserved emails.
+
+    Profiles whose Chrome DBSC cookies are stale cannot be read on a given run;
+    merging keeps their non-expired cached rows intact while replacing freshly
+    read accounts and dropping any signed-in account confirmed to hold no credit.
+    A failure to write is never fatal.
+    """
+    absent = confirmed_absent or set()
+    fresh = [_cache_entry(item) for item in accounts if item.account]
+    fresh_keys = {str(entry["email"]).casefold() for entry in fresh}
+    existing = _read_raw_cache_entries(now)
+    preserved_entries: list[dict[str, Any]] = []
+    removed_any = False
+    for entry in existing:
+        key = str(entry["email"]).casefold()
+        if key in fresh_keys:
+            continue
+        if key in absent:
+            removed_any = True
+            continue
+        preserved_entries.append(entry)
+    if not fresh and not removed_any:
+        return []
     payload = {
         "schema_version": _CACHE_SCHEMA,
         "written_at": now.isoformat(),
-        "accounts": [_cache_entry(item) for item in accounts if item.account],
+        "accounts": [*fresh, *preserved_entries],
     }
     target = cache_path()
     tmp_name: str | None = None
@@ -187,13 +292,14 @@ def _write_cache(accounts: list[AccountUsage], now: datetime) -> None:
         os.replace(tmp_name, target)
         tmp_name = None
     except OSError:
-        pass
+        return []
     finally:
         if tmp_name is not None:
             try:
                 os.unlink(tmp_name)
             except OSError:
                 pass
+    return [str(entry["email"]) for entry in preserved_entries]
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -218,7 +324,7 @@ def _cached_accounts(now: datetime, max_age_days: float) -> list[AccountUsage]:
     written = _parse_time(data.get("written_at"))
     if not isinstance(entries, list) or written is None:
         return []
-    stale = max_age_days > 0 and now - written > timedelta(days=max_age_days)
+    file_stale = max_age_days > 0 and now - written > timedelta(days=max_age_days)
     rows: list[AccountUsage] = []
     for entry in entries:
         if not isinstance(entry, dict):
@@ -230,8 +336,9 @@ def _cached_accounts(now: datetime, max_age_days: float) -> list[AccountUsage]:
         if expires is not None and expires <= now:
             continue
         collected = _parse_time(entry.get("collected_at")) or written
+        entry_stale = file_stale or (max_age_days > 0 and now - collected > timedelta(days=max_age_days))
         when = collected.date().isoformat()
-        if stale:
+        if entry_stale:
             note = f"Stale cache from {when} (older than {max_age_days:g} days); {_UPDATE_HINT}."
         else:
             note = f"Cached from {when}; {_UPDATE_HINT}."
@@ -394,6 +501,8 @@ def _chrome_sessions(notes: list[str] | None = None) -> list[http.cookiejar.Cook
             "Google Developer Program account"
         ) from exc
     sessions: list[http.cookiejar.CookieJar] = []
+    hints = _local_state_profile_hints()
+    now = utcnow()
     for profile in _chrome_profiles():
         cookie_file = _chrome_cookie_file(profile)
         if cookie_file is None:
@@ -413,7 +522,12 @@ def _chrome_sessions(notes: list[str] | None = None) -> list[http.cookiejar.Cook
             continue
         # One jar per profile: the same cookie name means a different Google
         # account in each profile, so merging them would drop one.
-        jar = http.cookiejar.CookieJar()
+        psidts_age = _psidts_age_seconds(cookie_file, now)
+        jar = _ProfileCookieJar(
+            profile=profile,
+            profile_hint=hints.get(profile),
+            psidts_age_seconds=psidts_age,
+        )
         for item in source:
             value = item.value or ""
             if any(char in value for char in "\r\n;") or any(char in item.name for char in "\r\n;="):
@@ -422,14 +536,93 @@ def _chrome_sessions(notes: list[str] | None = None) -> list[http.cookiejar.Cook
         if len(jar):
             sessions.append(jar)
             applicable = [item for item in jar if _cookie_applies(item.domain)]
+            age_suffix = f", PSIDTS rotated {_format_age(psidts_age)} ago" if psidts_age is not None else ""
             _note(
                 notes,
                 f"profile {profile!r}: cookie set {len(sessions)} ({len(applicable)} Google cookies; "
-                f"{_auth_cookie_summary(applicable)})",
+                f"{_auth_cookie_summary(applicable)}{age_suffix})",
             )
         else:
             _note(notes, f"profile {profile!r}: no Google cookies (not signed in to Google)")
     return sessions or None
+
+
+def _session_label(number: int, session: Any) -> str:
+    if isinstance(session, _ProfileCookieJar) and session.profile:
+        if session.profile_hint:
+            return f"cookie set {number} ({session.profile!r}, {session.profile_hint})"
+        return f"cookie set {number} ({session.profile!r})"
+    return f"cookie set {number}"
+
+
+def _format_age(seconds: float) -> str:
+    minutes = max(0, int(seconds // 60))
+    if minutes < 60:
+        return f"{minutes}m"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours}h"
+    return f"{hours // 24}d"
+
+
+def _psidts_stale_note(session: Any) -> str:
+    if (
+        isinstance(session, _ProfileCookieJar)
+        and session.psidts_age_seconds is not None
+        and session.psidts_age_seconds >= _PSIDTS_STALE_SECONDS
+    ):
+        return (
+            f", PSIDTS rotated {_format_age(session.psidts_age_seconds)} ago "
+            "(Chrome DBSC likely stale; open a Google tab in this profile to refresh)"
+        )
+    return ""
+
+
+def _psidts_age_seconds(cookie_file: Path, now: datetime) -> float | None:
+    """Age in seconds since Chrome last rotated ``__Secure-*PSIDTS`` (timestamps only, never values)."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="aiuse-chrome-meta-") as tmp_dir:
+            copy_path = Path(tmp_dir) / "Cookies"
+            shutil.copy2(cookie_file, copy_path)
+            con = sqlite3.connect(f"file:{copy_path}?mode=ro", uri=True)
+            try:
+                row = con.execute(
+                    "SELECT MAX(last_update_utc) FROM cookies "
+                    "WHERE host_key LIKE '%google.com' "
+                    "AND name IN ('__Secure-1PSIDTS', '__Secure-3PSIDTS')"
+                ).fetchone()
+            finally:
+                con.close()
+    except (OSError, sqlite3.Error):
+        return None
+    if not row or not isinstance(row[0], (int, float)) or row[0] <= 0:
+        return None
+    unix_ts = float(row[0]) / 1_000_000.0 - _CHROME_EPOCH_OFFSET
+    if unix_ts <= 0:
+        return None
+    return max(0.0, now.timestamp() - unix_ts)
+
+
+def _local_state_profile_hints() -> dict[str, str]:
+    """Profile folder -> account email or display label from Chrome's ``Local State``."""
+    try:
+        data = json.loads((_CHROME_ROOT / "Local State").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    cache = data.get("profile", {}).get("info_cache") if isinstance(data, dict) else None
+    if not isinstance(cache, dict):
+        return {}
+    hints: dict[str, str] = {}
+    for folder, info in cache.items():
+        if not isinstance(folder, str) or not isinstance(info, dict):
+            continue
+        user_name = str(info.get("user_name") or "").strip()
+        display_name = str(info.get("name") or "").strip()
+        if user_name:
+            hints[folder] = user_name
+        elif display_name and display_name != folder:
+            hints[folder] = display_name
+    return hints
 
 
 def _osid_summary(session: Any) -> str:
