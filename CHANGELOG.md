@@ -14,6 +14,12 @@ Releases before 3.9.0 are in the
 
 ### Changed
 
+- Google Developer Program credits: read the benefits page with a per-profile
+  cookie jar instead of a fixed `Cookie:` header. Google's passive sign-in
+  redirects through accounts.google.com and sets the host-only `OSID` cookie on
+  the way back; the old header dropped it, so every page came back signed out
+  even with valid Chrome cookies. `--update-cache` notes `OSID after fetch`.
+
 - A run from a source checkout (`./aiuse-test.sh`, an editable install) now
   reports and records its version as `5.6.2+git.<short-sha>` (`.dirty` when
   tracked files carry uncommitted changes, `+git.unknown` when git cannot

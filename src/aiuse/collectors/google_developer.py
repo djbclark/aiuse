@@ -9,6 +9,7 @@ and returns one row per account that has the credit.
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import os
 import re
@@ -115,13 +116,13 @@ def _live_accounts(
     found: list[AccountUsage] = []
     seen: set[str] = set()
     try:
-        headers = _chrome_cookie_header(notes) or []
+        sessions = _chrome_sessions(notes) or []
     except CollectorError as exc:
         return [], str(exc)
-    for number, header in enumerate(headers, start=1):
+    for number, session in enumerate(sessions, start=1):
         label = f"cookie set {number}"
         for index in range(_MAX_ACCOUNTS):
-            page = _get(f"{_ORIGIN}/benefits?authuser={index}", header, timeout=timeout)
+            page = _get(f"{_ORIGIN}/benefits?authuser={index}", session, timeout=timeout)
             if page is None:
                 if index == 0:
                     _note(notes, f"{label}: benefits page could not be fetched")
@@ -130,11 +131,15 @@ def _live_accounts(
             email = _page_value(page, "oPEP7c")
             if not token or not email:
                 if index == 0:
-                    _note(notes, f"{label}: benefits page shows no signed-in account ({_page_summary(page)})")
+                    _note(
+                        notes,
+                        f"{label}: benefits page shows no signed-in account ({_page_summary(page)}"
+                        f"{_osid_summary(session)})",
+                    )
                 break
             if email.casefold() in seen:
                 break
-            body = _post_benefits(index, token, header, timeout=timeout)
+            body = _post_benefits(index, token, session, timeout=timeout)
             credit = _credit_benefit(body) if body else None
             account = _account_from_credit(email, credit, now) if credit else None
             if account is None:
@@ -369,8 +374,14 @@ def _error(message: str) -> AccountUsage:
     return AccountUsage(source="google_developer", provider="googledeveloper", error=message)
 
 
-def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
-    """Cookie headers for ``me.developers.google.com``, one per Chrome profile, or None.
+def _chrome_sessions(notes: list[str] | None = None) -> list[http.cookiejar.CookieJar] | None:
+    """One cookie jar per Chrome profile (Google cookies only), or None.
+
+    The jar, not a fixed ``Cookie`` header, is what a request sends: Google's
+    passive sign-in redirects through accounts.google.com and sets the
+    host-only ``OSID`` cookie for the benefits host on the way back, which only
+    a jar keeps. The jar's own RFC 6265 matching decides which cookies each
+    request carries. Nothing is written to disk.
 
     Raises :class:`CollectorError` when the cookie library is missing, so the
     operator sees why the second account cannot be read.
@@ -382,14 +393,14 @@ def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
             "browser-cookie3 is not installed; install the chrome-refresh extra to read every "
             "Google Developer Program account"
         ) from exc
-    headers: list[str] = []
+    sessions: list[http.cookiejar.CookieJar] = []
     for profile in _chrome_profiles():
         cookie_file = _chrome_cookie_file(profile)
         if cookie_file is None:
             _note(notes, f"profile {profile!r}: no cookie database")
             continue
         try:
-            jar = browser_cookie3.chrome(cookie_file=str(cookie_file), domain_name="google.com")
+            source = browser_cookie3.chrome(cookie_file=str(cookie_file), domain_name="google.com")
         except Exception as exc:
             # A locked or unreadable profile is skipped, not fatal: this collector
             # also runs inside tests and on machines with no Google session, and a
@@ -400,33 +411,33 @@ def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
                 f"profile {profile!r}: cookies unreadable ({type(exc).__name__}{': ' + detail if detail else ''})",
             )
             continue
-        pairs: list[str] = []
-        seen: set[str] = set()
-        # Only cookies a browser would send to the benefits host (RFC 6265 domain
-        # match), most specific domain first: host-only cookies of other Google
-        # hosts (OSID, __Host-*) must not shadow this host's own.
-        applicable = [item for item in jar if _cookie_applies(item.domain)]
-        applicable.sort(key=lambda item: -len((item.domain or "").lstrip(".")))
-        for item in applicable:
+        # One jar per profile: the same cookie name means a different Google
+        # account in each profile, so merging them would drop one.
+        jar = http.cookiejar.CookieJar()
+        for item in source:
             value = item.value or ""
             if any(char in value for char in "\r\n;") or any(char in item.name for char in "\r\n;="):
                 continue
-            if item.name in seen:
-                continue
-            seen.add(item.name)
-            pairs.append(f"{item.name}={value}")
-        if pairs:
-            # One header per profile: the same cookie name means a different
-            # Google account in each profile, so merging them would drop one.
-            headers.append("; ".join(pairs))
+            jar.set_cookie(item)
+        if len(jar):
+            sessions.append(jar)
+            applicable = [item for item in jar if _cookie_applies(item.domain)]
             _note(
                 notes,
-                f"profile {profile!r}: cookie set {len(headers)} ({len(pairs)} Google cookies; "
+                f"profile {profile!r}: cookie set {len(sessions)} ({len(applicable)} Google cookies; "
                 f"{_auth_cookie_summary(applicable)})",
             )
         else:
             _note(notes, f"profile {profile!r}: no Google cookies (not signed in to Google)")
-    return headers or None
+    return sessions or None
+
+
+def _osid_summary(session: Any) -> str:
+    """``, OSID after fetch: yes/no`` for a cookie jar (the benefits host's own session cookie)."""
+    if not isinstance(session, http.cookiejar.CookieJar):
+        return ""
+    held = any(item.name == "OSID" and _cookie_applies(item.domain) for item in session)
+    return f", OSID after fetch: {'yes' if held else 'no'}"
 
 
 def _cookie_applies(domain: str | None) -> bool:
@@ -517,10 +528,15 @@ def _chrome_cookie_file(profile: str) -> Path | None:
     return None
 
 
-def _get(url: str, cookie: str, *, timeout: float) -> str | None:
-    request = urllib.request.Request(url, headers={"Accept": "text/html", "Cookie": cookie, "User-Agent": _USER_AGENT})
+def _opener(session: Any) -> urllib.request.OpenerDirector:
+    """An opener that keeps and sends ``session``'s cookies across redirects, like a browser."""
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(session))
+
+
+def _get(url: str, session: Any, *, timeout: float) -> str | None:
+    request = urllib.request.Request(url, headers={"Accept": "text/html", "User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
+        with _opener(session).open(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
             if response.status != 200:
                 return None
             return response.read().decode("utf-8", "replace")
@@ -530,7 +546,7 @@ def _get(url: str, cookie: str, *, timeout: float) -> str | None:
         return None
 
 
-def _post_benefits(index: int, token: str, cookie: str, *, timeout: float) -> str | None:
+def _post_benefits(index: int, token: str, session: Any, *, timeout: float) -> str | None:
     query = urllib.parse.urlencode(
         {"rpcids": "Ro0AYc", "source-path": "/benefits", "hl": "en", "authuser": str(index), "rt": "c"}
     )
@@ -539,7 +555,6 @@ def _post_benefits(index: int, token: str, cookie: str, *, timeout: float) -> st
         f"{_ORIGIN}/_/GoogleDeveloperProfile/data/batchexecute?{query}",
         data=form,
         headers={
-            "Cookie": cookie,
             "User-Agent": _USER_AGENT,
             "Origin": _ORIGIN,
             "Referer": f"{_ORIGIN}/benefits",
@@ -547,7 +562,7 @@ def _post_benefits(index: int, token: str, cookie: str, *, timeout: float) -> st
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
+        with _opener(session).open(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
             if response.status != 200:
                 return None
             return response.read().decode("utf-8", "replace")

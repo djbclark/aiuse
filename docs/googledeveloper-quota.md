@@ -33,6 +33,20 @@ the countdown too.
   `~/Library/Application Support/Google/Chrome`. That includes an agent running
   under the Paseo daemon (2026-11-30). The collector then reports `cannot read
 Chrome profiles` and serves the cache below.
+- **Passive sign-in needs a cookie jar (2026-11-30).** Every profile decrypted
+  fine (`SID`, `__Secure-1PSID`, `__Secure-1PSIDTS`, `SAPISID` all present) yet
+  each benefits page came back signed out: title "Google Developer Program",
+  `WIZ_global_data` but no `SNlM0e` / `oPEP7c`. The host-only `OSID` cookie for
+  `me.developers.google.com` was missing in every profile. Chrome gets it from
+  Google's passive sign-in: the benefits host redirects to accounts.google.com,
+  which redirects back with a parameter whose response `Set-Cookie`s `OSID`, and
+  `/benefits` is then served signed in. A fixed `Cookie:` header follows the
+  redirects but drops that `Set-Cookie`. The collector now keeps one
+  `http.cookiejar.CookieJar` per profile (all `google.com` cookies, including
+  accounts.google.com's host-only ones) and fetches with `HTTPCookieProcessor`,
+  so the jar's own RFC 6265 matching picks cookies per request and the minted
+  `OSID` carries over to `authuser=1..7` and the data POST. The jar lives in
+  memory only. A page that still has no account notes `OSID after fetch: yes/no`.
 
 ## Cache and `aiuse --update-cache`
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import http.cookiejar
+import http.server
 import json
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 from aiuse.collectors.google_developer import _account_from_credit, _credit_benefit, _page_value
@@ -61,7 +64,7 @@ def test_unapplied_credit_is_still_reported():
 def test_welcome_credit_adds_the_other_account(monkeypatch):
     import aiuse.collectors.google_developer as collector
 
-    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda notes=None: [])
+    monkeypatch.setattr(collector, "_chrome_sessions", lambda notes=None: [])
     monkeypatch.setattr(collector, "_gcloud_account", lambda: "technoeuphora@gmail.com")
     rows = collector.collect_google_developer(
         welcome_credits=[
@@ -86,7 +89,7 @@ def test_welcome_credit_survives_a_missing_cookie_library(monkeypatch):
     def no_cookies(notes=None) -> list[str]:
         raise CollectorError("browser-cookie3 is not installed")
 
-    monkeypatch.setattr(collector, "_chrome_cookie_header", no_cookies)
+    monkeypatch.setattr(collector, "_chrome_sessions", no_cookies)
     monkeypatch.setattr(collector, "_gcloud_account", lambda: "technoeuphora@gmail.com")
     rows = collector.collect_google_developer(
         welcome_credits=[{"account": "technoeuphora@gmail.com", "remaining_usd": 300.0, "expires": "2027-01-28"}]
@@ -322,7 +325,7 @@ def _live_chrome(monkeypatch, collector, *, left: float = 87.0):
 
     payload = json.dumps([[_credit(100, left)]])
     body = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', payload]])}\n"
-    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda notes=None: ["SID=SECRETCOOKIE"])
+    monkeypatch.setattr(collector, "_chrome_sessions", lambda notes=None: ["SECRETSESSION"])
     monkeypatch.setattr(
         collector,
         "_get",
@@ -341,7 +344,7 @@ def _deny_chrome(monkeypatch, collector):
             "cannot read Chrome profiles (Operation not permitted); grant this terminal Full Disk Access"
         )
 
-    monkeypatch.setattr(collector, "_chrome_cookie_header", deny)
+    monkeypatch.setattr(collector, "_chrome_sessions", deny)
 
 
 def _rewrite_cache(collector, **changes):
@@ -506,7 +509,35 @@ def test_profiles_include_local_state_names_and_skip_system_profiles(tmp_path, m
     assert collector._chrome_profiles() == ["Default", "Profile 1", "Work"]
 
 
-def test_cookie_header_notes_each_profile_without_cookie_values(tmp_path, monkeypatch):
+def _cookie(domain: str, name: str, value: str) -> http.cookiejar.Cookie:
+    return http.cookiejar.Cookie(
+        version=0,
+        name=name,
+        value=value,
+        port=None,
+        port_specified=False,
+        domain=domain,
+        domain_specified=True,
+        domain_initial_dot=domain.startswith("."),
+        path="/",
+        path_specified=True,
+        secure=False,
+        expires=None,
+        discard=True,
+        comment=None,
+        comment_url=None,
+        rest={},
+    )
+
+
+def _jar(*cookies: http.cookiejar.Cookie) -> http.cookiejar.CookieJar:
+    jar = http.cookiejar.CookieJar()
+    for item in cookies:
+        jar.set_cookie(item)
+    return jar
+
+
+def test_chrome_sessions_note_each_profile_without_cookie_values(tmp_path, monkeypatch):
     import types
 
     import aiuse.collectors.google_developer as collector
@@ -521,12 +552,14 @@ def test_cookie_header_notes_each_profile_without_cookie_values(tmp_path, monkey
         if "/Default/" in cookie_file:
             raise RuntimeError("Unable to get key for cookie decryption")
         if "/Profile 2/" in cookie_file:
-            return []
-        return [types.SimpleNamespace(domain=".google.com", name="SID", value="SECRETCOOKIE")]
+            return _jar()
+        return _jar(_cookie(".google.com", "SID", "SECRETCOOKIE"))
 
     monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=chrome))
     notes: list[str] = []
-    assert collector._chrome_cookie_header(notes) == ["SID=SECRETCOOKIE"]
+    sessions = collector._chrome_sessions(notes)
+    assert sessions is not None and len(sessions) == 1
+    assert [item.name for item in sessions[0]] == ["SID"]
     text = "\n".join(notes)
     assert "'Default': cookies unreadable (RuntimeError: Unable to get key" in text
     assert "'Profile 1': cookie set 1 (1 Google cookies; SID ok, __Secure-1PSID missing" in text
@@ -545,7 +578,7 @@ def test_update_cache_notes_name_each_account(monkeypatch):
     assert not any("SECRET" in line for line in notes)
 
 
-def test_cookie_header_sends_only_cookies_for_the_benefits_host(tmp_path, monkeypatch):
+def test_chrome_sessions_keep_every_google_cookie_and_count_the_benefits_host_ones(tmp_path, monkeypatch):
     import types
 
     import aiuse.collectors.google_developer as collector
@@ -554,16 +587,84 @@ def test_cookie_header_sends_only_cookies_for_the_benefits_host(tmp_path, monkey
     (root / "Default" / "Network").mkdir(parents=True)
     (root / "Default" / "Network" / "Cookies").write_bytes(b"")
     monkeypatch.setattr(collector, "_CHROME_ROOT", root)
-    jar = [
-        types.SimpleNamespace(domain="mail.google.com", name="OSID", value="mail"),
-        types.SimpleNamespace(domain="accounts.google.com", name="__Host-GAPS", value="gaps"),
-        types.SimpleNamespace(domain=".google.com", name="SID", value="sid"),
-        types.SimpleNamespace(domain="me.developers.google.com", name="OSID", value="benefits"),
-        types.SimpleNamespace(domain=".youtube.com", name="SID", value="yt"),
+    source = _jar(
+        _cookie("mail.google.com", "OSID", "mail"),
+        _cookie("accounts.google.com", "__Host-GAPS", "gaps"),
+        _cookie(".google.com", "SID", "sid"),
+        _cookie("me.developers.google.com", "OSID", "benefits"),
+        _cookie(".google.com", "BAD", "x\r\nInjected: 1"),
+    )
+    monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=lambda **_: source))
+    notes: list[str] = []
+    (jar,) = collector._chrome_sessions(notes) or []
+    assert isinstance(jar, http.cookiejar.CookieJar)
+    # accounts.google.com's host-only cookies stay: the passive sign-in needs them.
+    assert sorted((item.domain, item.name) for item in jar) == [
+        (".google.com", "SID"),
+        ("accounts.google.com", "__Host-GAPS"),
+        ("mail.google.com", "OSID"),
+        ("me.developers.google.com", "OSID"),
     ]
-    monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=lambda **_: jar))
-    (header,) = collector._chrome_cookie_header()
-    assert sorted(header.split("; ")) == ["OSID=benefits", "SID=sid"]
+    # Only SID and the benefits host's own OSID apply to that host.
+    assert "cookie set 1 (2 Google cookies; SID ok" in "\n".join(notes)
+    assert "OSID ok" in "\n".join(notes)
+    assert not any(secret in "\n".join(notes) for secret in ("benefits", "gaps", "Injected"))
+
+
+class _FakeBenefits(http.server.BaseHTTPRequestHandler):
+    """Signed-out until a passive sign-in round trip sets OSID, like Google's."""
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, headers, body=b""):
+        self.send_response(status)
+        for key, value in headers:
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        cookies = self.headers.get("Cookie", "")
+        if self.path.startswith("/benefits") and "OSID=1" not in cookies:
+            self._send(302, [("Location", "/login")])
+        elif self.path.startswith("/login"):
+            self._send(302, [("Set-Cookie", "OSID=1; Path=/"), ("Location", "/benefits")])
+        elif self.path.startswith("/benefits"):
+            self._send(200, [("Content-Type", "text/html")], b'"SNlM0e":"T","oPEP7c":"a@example.com"')
+        else:
+            self._send(404, [])
+
+
+def test_get_follows_the_passive_sign_in_redirect_and_keeps_osid(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FakeBenefits)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        origin = f"http://127.0.0.1:{server.server_address[1]}"
+        monkeypatch.setattr(collector, "_ORIGIN", origin)
+        jar = _jar(_cookie(".google.com", "SID", "sid"))
+        page = collector._get(f"{origin}/benefits?authuser=0", jar, timeout=5)
+        assert page is not None
+        assert collector._page_value(page, "SNlM0e") == "T"
+        assert collector._page_value(page, "oPEP7c") == "a@example.com"
+        assert [item.name for item in jar if item.name == "OSID"] == ["OSID"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_osid_summary_reports_only_a_cookie_jar(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    assert collector._osid_summary("opaque") == ""
+    assert collector._osid_summary(_jar(_cookie(".google.com", "SID", "s"))).endswith("OSID after fetch: no")
+    held = _jar(_cookie("me.developers.google.com", "OSID", "o"))
+    assert collector._osid_summary(held).endswith("OSID after fetch: yes")
 
 
 def test_page_summary_names_a_sign_in_page_without_its_body():
