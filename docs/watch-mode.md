@@ -138,10 +138,11 @@ aiuse …` meta line both fit on the terminal they share one row: AI flush
   (omp) shows `(AI: Do not use without asking operator)` centered across its
   empty 5H and WEEK cells instead of arrows
   ([`omp-cloud-credits.md`](omp-cloud-credits.md#operator-gate)).
-- `render_stderr_meta` content (collection time and collecting build, capacity blurb, collector errors)
-  goes **inside the screen, above the table**, not to stderr (stderr would
-  corrupt the alternate-screen layout). `-q` suppresses it; the AI line stays,
-  exactly once.
+- `render_stderr_meta` content (collection time and collecting build, capacity blurb, collector errors),
+  the AI line, and the matrix legend go **inside the screen, below the table**, not to stderr (stderr would
+  corrupt the alternate-screen layout). Only the top `aiuse watch` bar stays above the table, so a short
+  terminal clips footer/legend lines at the bottom rather than account rows. `-q` suppresses the meta lines;
+  the AI line stays, exactly once.
 - Color is on by default. `NO_COLOR` / `--no-color`, `FORCE_COLOR=0`, or a
   terminal for which Rich detects no color system automatically select a
   monochrome board without disabling alternate-screen control. A nonzero
