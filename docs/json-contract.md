@@ -171,6 +171,12 @@ build is later found to have a bug (how-to:
 - Human output shows the same value: the meta line reads `Collected by aiuse
 X.Y.Z at …` (`aiuse ?` when unknown). A snapshot loaded from disk shows the
   version **recorded in it**, never the running build.
+- **Test-build label.** A run from a source checkout (`./aiuse-test.sh`, an editable
+  install) records `X.Y.Z+git.<short-sha>`, plus `.dirty` when tracked files carry
+  uncommitted changes (`+git.unknown` when git cannot answer), a PEP 440 local
+  label naming the commit the code is based on. Released wheel, Homebrew and
+  pipx installs stay plain `X.Y.Z`. Compare builds on the part before `+`. No
+  schema bump: the field stays a string and consumers already treat it as opaque.
 - `semantics.aiuse_version` describes the field. `semantics.taxonomy_version`
   stays `"1.6"` (the taxonomy did not change).
 

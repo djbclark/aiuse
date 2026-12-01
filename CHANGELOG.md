@@ -12,6 +12,17 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+### Changed
+
+- A run from a source checkout (`./aiuse-test.sh`, an editable install) now
+  reports and records its version as `5.6.2+git.<short-sha>` (`.dirty` when
+  tracked files carry uncommitted changes, `+git.unknown` when git cannot
+  answer) instead of the bare release number, and `aiuse --version` adds
+  `(test build)`. Released wheel, Homebrew and pipx installs stay plain
+  `X.Y.Z`. The label is a PEP 440 local version in `aiuse.__version__`
+  (`aiuse/buildinfo.py`), so `Collected by aiuse ...`, `aiuse_version` in
+  `--json` and every persisted record pick it up; no schema bump.
+
 ### Fixed
 
 - Shorten the Google Developer POOL labels in the narrow usage matrix to

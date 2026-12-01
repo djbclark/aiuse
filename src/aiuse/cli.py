@@ -20,6 +20,7 @@ from aiuse.analysis.history import history_insights, save_snapshot, should_persi
 from aiuse.analysis.local_runtimes import maybe_local_runtime_alerts
 from aiuse.analysis.suggest import format_suggestion_line, pick_suggestion, suggestion_to_dict
 from aiuse.analysis.use_or_lose import analyze_use_or_lose
+from aiuse.buildinfo import is_test_build
 from aiuse.collectors.base import which
 from aiuse.collectors.runner import run_collectors
 from aiuse.config import (
@@ -451,7 +452,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Use legacy flat summary format instead of the unified action plan",
     )
-    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}" + (" (test build)" if is_test_build(__version__) else ""),
+    )
     return p
 
 
