@@ -97,20 +97,23 @@ stdout report.
 
 - Reuse the plain `aiuse` matrix (`aiuse.report.render_clock_matrix_parts`:
   same bands, clocks, width adaptation, color roles), stacked differently.
-  Top to bottom: the header line, the `sampler:` line, any `collect error:`
-  line, then one block over the table (the AI line
+  Top to bottom: the single `aiuse watch · …` header bar (including the
+  `sampler` schedule when active), the table immediately below it, and then one
+  bottom block under the table (the AI line
   ``AI: Use `aiuse --json` for machine-readable output``, the legend lines,
-  then `Collected by aiuse X.Y.Z at …` with any
-  collector errors), and the table last. When the AI line and the `Collected by
-aiuse …` meta line both fit on the terminal they share one row: AI flush
-  left, meta flush right at the table's width, or just far enough right to keep
-  three spaces between them when the table (capped at 110 columns) is narrower
-  than the two together (2026-11-21); on a narrower terminal they stack, each
-  centered, and nothing is truncated. The version is the one recorded on the
-  snapshot being shown (the build that collected it), so a frame reused from a
-  sampler run by another build shows that build; `-q` drops the meta line and
-  with it the version. Nothing is printed below the table, so its bottom rows (the
-  ones most worth using) stay on screen.
+  `Collected by aiuse X.Y.Z at …` with any collector errors, and any
+  `collect error:` line). When the AI line and the `Collected by aiuse …` meta
+  line both fit on the terminal they share one row right below the table: AI
+  flush left, meta flush right at the table's width, or just far enough right
+  to keep three spaces between them when the table (capped at 110 columns) is
+  narrower than the two together (2026-11-21); on a narrower terminal they
+  stack, each centered, and nothing is truncated. The version is the one
+  recorded on the snapshot being shown (the build that collected it), so a
+  frame reused from a sampler run by another build shows that build; `-q` drops
+  the meta line and with it the version. Placing the AI line, legend, and
+  footer below the table means a short terminal clips only that footer block at
+  the bottom instead of cutting off account rows (plain `aiuse` terminal output
+  keeps its header at the top).
 - Columns: `## TUI ACCT SCOPE PACE 5H WEEK MONTH OTHER`. `OTHER` appears
   only when a row has a note for it: omp's `$left` grant, a wallet
   (`$1.64`), `Fable-cap`. A reading older than the freshness threshold follows
