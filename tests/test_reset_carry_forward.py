@@ -49,6 +49,7 @@ _COLLECTORS = (
     "bailian",
     "paseo",
     "acp",
+    "google_developer",
 )
 
 
