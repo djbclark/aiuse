@@ -14,6 +14,11 @@ Releases before 3.9.0 are in the
 
 ### Fixed
 
+- Shorten the Google Developer POOL labels in the narrow usage matrix to
+  `googledev/djbclark` and `googledev/t-e` (the account's local part, mapped
+  through the OpenCode Go key labels, instead of `gmail` / the full email), and
+  drop the SCOPE email from a folded label when it only repeats the account.
+  Provider ids and JSON are unchanged.
 - Show the Google Developer credit expiry countdown in the real table
   (`59d left (2027-01-28) · ↓ $300.00`): the prepaid alert row that stands in
   for the account now carries it, it leads the note so the operator notice

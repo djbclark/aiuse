@@ -246,3 +246,66 @@ def test_benefit_credit_carries_its_expiry_for_the_countdown():
     assert account is not None
     assert account.expires_at is not None
     assert account.expires_at == account.windows[0].resets_at
+
+
+def test_narrow_matrix_pool_labels_are_short_and_distinct():
+    """At 110 columns the two Google Developer POOL labels fit opencode-go's width."""
+    from aiuse.models import Urgency, UseOrLoseAlert
+
+    now = utcnow()
+    expires = now + timedelta(days=59, hours=1)
+    djb = AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account="djbclark@gmail.com",
+        billing_kind=BillingKind.PREPAID_BALANCE,
+        balance_usd=100.0,
+        expires_at=now + timedelta(days=355, hours=1),
+        requires_operator_approval=True,
+    )
+    welcome = AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account="technoeuphora@gmail.com",
+        billing_kind=BillingKind.PREPAID_BALANCE,
+        balance_usd=300.0,
+        expires_at=expires,
+        requires_operator_approval=True,
+    )
+    go = AccountUsage(
+        source="codexbar",
+        provider="opencode-go",
+        account="djbclark",
+        billing_kind=BillingKind.SUBSCRIPTION_WINDOW,
+        windows=[QuotaWindow(label="monthly", used_percent=53, remaining_percent=47, window_minutes=43200)],
+    )
+    alerts = [
+        UseOrLoseAlert(
+            urgency=Urgency.INFO,
+            provider="googledeveloper",
+            account=acct.account,
+            window_label=f"↓ ${acct.balance_usd:.2f}",
+            remaining_percent=0.0,
+            days_until_reset=None,
+            plan=None,
+            message="prepaid",
+            source="google_developer",
+            score=0.0,
+            kind="prepaid",
+            requires_operator_approval=True,
+        )
+        for acct in (djb, welcome)
+    ]
+    snapshot = Snapshot(collected_at=now, accounts=[djb, welcome, go])
+    text = render_clock_matrix(alerts, snapshot=snapshot, color=False, width=110)
+    lines = [line for line in text.splitlines() if "googledev" in line]
+    assert len(lines) == 2, text
+    labels = []
+    for line in lines:
+        label = next(tok for tok in line.split() if tok.startswith("googledev"))
+        assert len(label) <= len("opencode-go/djbclark")
+        labels.append(label)
+    assert labels[0] != labels[1]
+    assert sorted(labels) == ["googledev/djbclark", "googledev/t-e"]
+    assert f"59d left ({expires.date().isoformat()}) · ↓ $300.00" in text
+    assert "@" not in "".join(lines).split("left")[0]

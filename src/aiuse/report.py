@@ -51,6 +51,7 @@ from aiuse.analysis.use_or_lose import (
     _plan_meta,
     window_value_multiplier,
 )
+from aiuse.collectors.opencode_keys import _KEY_LABELS as _OPENCODE_KEY_LABELS
 from aiuse.models import (
     OPERATOR_APPROVAL_NOTICE,
     AccountUsage,
@@ -1013,6 +1014,32 @@ def _short_account(account: str | None) -> str:
     return text
 
 
+def _matrix_service(provider: str) -> str:
+    """Service name for a matrix row: the display name, except where it is too long.
+
+    Matrix-only; JSON fields and prose elsewhere keep ``provider_display_name``.
+    """
+    if canonical_provider(provider) == "googledeveloper":
+        return "googledev"
+    return provider_display_name(provider)
+
+
+def _matrix_account(provider: str, account: str | None) -> str:
+    """ACCT label for a matrix row.
+
+    Google Developer accounts are all ``@gmail.com``, so the domain label
+    (``gmail``) tells them apart not at all; use the local part instead, mapped
+    through the same short labels the OpenCode Go key vault uses
+    (``technoeuphora`` -> ``t-e``).
+    """
+    text = (account or "").strip()
+    if canonical_provider(provider) == "googledeveloper" and "@" in text:
+        local = text.split("@", 1)[0].strip()
+        if local:
+            return _OPENCODE_KEY_LABELS.get(f"OPENCODE_GO_API_KEY_{local.upper()}", local)
+    return _short_account(account)
+
+
 def _disambiguate_accounts(rows: list[_MatrixRow]) -> None:
     """Restore full account names wherever a short one is ambiguous.
 
@@ -1239,7 +1266,9 @@ def _row_identity(
     parts = [row.service]
     if row.service in account_needed and row.account != "—":
         parts.append(row.account)
-    if row.service in scope_needed and row.scope != "—":
+    # A scope that only repeats the account (Google Developer rows carry the
+    # email in SCOPE) adds length and no information to the folded label.
+    if row.service in scope_needed and row.scope != "—" and row.scope != row.account_full:
         parts.append(scope)
     return "/".join(parts), "—", "—"
 
@@ -1679,8 +1708,8 @@ def _build_matrix_rows(
     now = snapshot.collected_at if snapshot is not None else utcnow()
 
     for account in _sorted_accounts(snapshot.accounts) if snapshot is not None else []:
-        service = provider_display_name(account.provider)
-        short = _short_account(account.account)
+        service = _matrix_service(account.provider)
+        short = _matrix_account(account.provider, account.account)
 
         context_only = not account.windows and account.context_usage is not None and not account.error
         if (
@@ -1902,8 +1931,8 @@ def _build_matrix_rows(
     for account in deferred:
         if _ladder_coverage_key(account.provider, account.account, "") in covered:
             continue
-        service = provider_display_name(account.provider)
-        short = _short_account(account.account)
+        service = _matrix_service(account.provider)
+        short = _matrix_account(account.provider, account.account)
         deferred_pool_id = (
             _pool_id_for_windows(account.windows, provider=account.provider) if account.provider == "omp" else ""
         )
@@ -2020,7 +2049,7 @@ def _row_from_alert(
     """
     band = alert_priority_band(alert)
     priority = _alert_queue_priority(alert, band, pricing)
-    service = provider_display_name(alert.provider)
+    service = _matrix_service(alert.provider)
     pool_id = _pool_id_for_label(alert.window_label, alert.provider)
     scope_window = QuotaWindow(label=alert.window_label, remaining_percent=alert.remaining_percent)
     row = _MatrixRow(
@@ -2028,7 +2057,7 @@ def _row_from_alert(
         band=band,
         queue_score=_queue_score(band, priority),
         service=service,
-        account=_short_account(alert.account),
+        account=_matrix_account(alert.provider, alert.account),
         account_full=alert.account,
         scope=_row_scope(alert.provider, alert.account, pool_id, [scope_window]),
     )
