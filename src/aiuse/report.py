@@ -744,23 +744,22 @@ def _matrix_row_shows_wallet(account: AccountUsage, pool_id: str) -> bool:
     return pool_id not in {"cursor_on_demand", ""}
 
 
-def _credit_expiry_suffix(account: AccountUsage) -> str:
-    """`` · 59d left (2027-01-28)`` for a credit that lapses instead of resetting.
+def _credit_expiry_prefix(account: AccountUsage) -> str:
+    """``59d left (2027-01-28) · `` for a credit that lapses instead of resetting.
+
+    Leading, not trailing: the matrix clamps a gated row from the right and the
+    operator notice fills that end, so a suffix never survives at 110 columns.
 
     A grant with no end date gets nothing, so a row that never expires stays as
     it was.
     """
     when = account.expires_at
     if when is None:
-        for window in account.windows:
-            if window.resets_at is not None:
-                when = window.resets_at
-                break
-    if when is None:
+        # Only an explicit lapse date: a prepaid wallet's window reset is not one.
         return ""
     days = (when - utcnow()).total_seconds() / 86400.0
     left = "expired" if days < 0 else "today" if days < 1 else f"{max(1, round(days))}d left"
-    return f" · {left} ({when.date().isoformat()})"
+    return f"{left} ({when.date().isoformat()}) · "
 
 
 def _api_inventory_note(account: AccountUsage) -> str:
@@ -784,8 +783,12 @@ def _api_inventory_note(account: AccountUsage) -> str:
         if account.spent_usd is not None:
             left = dollar_meter("down", "plan", account.balance_usd, _usd_refill_total(account))
             return f"↑ ${account.spent_usd:.2f} spent · {left}"
-        note = dollar_meter("down", "prepaid", account.balance_usd)
-        return note + _credit_expiry_suffix(account)
+        expiry = _credit_expiry_prefix(account)
+        if expiry:
+            # The end date already says what kind of balance this is; drop
+            # "prepaid" so the date and amount fit before the operator notice.
+            return f"{expiry}↓ ${account.balance_usd:.2f}"
+        return dollar_meter("down", "prepaid", account.balance_usd)
     if account.credits_remaining is not None:
         return f"↓ {account.credits_remaining:g} credits"
     for window in account.windows:
@@ -1889,6 +1892,12 @@ def _build_matrix_rows(
         covered.add(key)
         rows.append(_row_from_alert(alert, now=now, pricing=pricing))
         rows[-1].operator_gate = alert.requires_operator_approval
+        if alert.kind == "prepaid" and rows[-1].note:
+            # This row stands in for the account's inventory row, so it carries
+            # the same expiry countdown (a welcome credit lapses, never resets).
+            owner = _find_account(snapshot, alert.provider, alert.account)
+            if owner is not None:
+                rows[-1].note = _credit_expiry_prefix(owner) + rows[-1].note
 
     for account in deferred:
         if _ladder_coverage_key(account.provider, account.account, "") in covered:

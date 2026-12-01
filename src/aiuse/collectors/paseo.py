@@ -6,7 +6,8 @@ daemon's five-minute host cache — one cheap local call, no vendor API
 traffic. A reading is as of the daemon's last successful refresh
 (``successfulAt``), which drives source arbitration like any other
 collector. A missing ``paseo`` binary returns no rows (the collector is optional).
-Daemon-down exits 1 on stderr and surfaces as a collector error;
+Daemon-down (often a restart) surfaces as a one-line collector error, so a
+report missing paseo's rows says why;
 per-account login problems (``status: unavailable``) are paseo's to fix and
 emit no row here.
 
@@ -27,6 +28,7 @@ Only providers aiuse already tracks through a direct collector are mapped
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from aiuse.models import (
@@ -40,7 +42,7 @@ from aiuse.models import (
     safe_model_scope,
 )
 
-from .base import run_json, which
+from .base import CollectorError, run_json, which
 
 _PROVIDER_BY_SOURCE_ID: dict[str, str] = {
     "claude": "claude",
@@ -61,7 +63,10 @@ def collect_paseo(*, timeout: float = 30.0) -> list[AccountUsage]:
         # Optional, like qwencloud: machines without the daemon stay quiet.
         return []
 
-    payload = run_json(["paseo", "usage", "ls", "--json"], timeout=timeout)
+    try:
+        payload = run_json(["paseo", "usage", "ls", "--json"], timeout=timeout)
+    except CollectorError as exc:
+        raise CollectorError(_short_error(str(exc))) from exc
     entries = payload if isinstance(payload, list) else [payload]
     accounts: list[AccountUsage] = []
     for entry in entries:
@@ -70,6 +75,30 @@ def collect_paseo(*, timeout: float = 30.0) -> list[AccountUsage]:
             if account is not None:
                 accounts.append(account)
     return accounts
+
+
+def _short_error(message: str) -> str:
+    """One line from paseo's JSON error envelope, else the message unchanged.
+
+    A stopped daemon (often a restart in progress) prints a multi-line
+    ``{"error": {"code", "message", "details"}}`` object; the report shows it
+    as ``daemon not running (DAEMON_NOT_RUNNING)`` instead.
+    """
+    start = message.find("{")
+    if start < 0:
+        return message
+    try:
+        body = json.loads(message[start:])
+    except json.JSONDecodeError:
+        return message
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return message
+    code = str(error.get("code") or "").strip()
+    if code == "DAEMON_NOT_RUNNING":
+        return "paseo daemon not running (DAEMON_NOT_RUNNING); paseo rows skipped this run"
+    text = " ".join(str(error.get("message") or "").split())
+    return f"paseo usage ls failed ({code}): {text}" if code else text or message
 
 
 def _from_entry(entry: dict[str, Any]) -> AccountUsage | None:

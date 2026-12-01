@@ -76,6 +76,24 @@ def test_welcome_credit_adds_the_other_account(monkeypatch):
     assert rows[0].balance_usd == 300.0
 
 
+def test_welcome_credit_survives_a_missing_cookie_library(monkeypatch):
+    """No browser-cookie3 still reports the configured welcome credit and its expiry."""
+    import aiuse.collectors.google_developer as collector
+    from aiuse.collectors.base import CollectorError
+
+    def no_cookies() -> list[str]:
+        raise CollectorError("browser-cookie3 is not installed")
+
+    monkeypatch.setattr(collector, "_chrome_cookie_header", no_cookies)
+    monkeypatch.setattr(collector, "_gcloud_account", lambda: "technoeuphora@gmail.com")
+    rows = collector.collect_google_developer(
+        welcome_credits=[{"account": "technoeuphora@gmail.com", "remaining_usd": 300.0, "expires": "2027-01-28"}]
+    )
+    assert [row.error is not None for row in rows] == [True, False]
+    assert rows[1].account == "technoeuphora@gmail.com"
+    assert rows[1].expires_at is not None and rows[1].expires_at.date().isoformat() == "2027-01-28"
+
+
 def test_welcome_credit_expiry_counts_down(monkeypatch):
     import aiuse.collectors.google_developer as collector
 
@@ -132,3 +150,99 @@ def test_matrix_scope_is_the_email_and_both_accounts_show():
     assert "technoeuphora@gmail.com" in text
     assert "$300.00" in text
     assert "AI: Do not use without asking operator" in text
+
+
+def test_unreadable_chrome_folder_is_a_collector_error(monkeypatch, tmp_path):
+    """macOS TCC EPERM on Chrome's folder must not hide the welcome credit."""
+    import pytest
+
+    import aiuse.collectors.google_developer as collector
+    from aiuse.collectors.base import CollectorError
+
+    class Denied(type(tmp_path)):
+        def iterdir(self):
+            raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(collector, "_CHROME_ROOT", Denied(tmp_path))
+    with pytest.raises(CollectorError, match="Full Disk Access"):
+        collector._chrome_profiles()
+
+
+def test_gated_credit_keeps_its_countdown_at_110_columns():
+    """The date and amount survive the operator notice at the operator's width."""
+    now = utcnow()
+    account = AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account="technoeuphora@gmail.com",
+        billing_kind=BillingKind.PREPAID_BALANCE,
+        balance_usd=300.0,
+        expires_at=now + timedelta(days=59, hours=1),
+        requires_operator_approval=True,
+    )
+    text = render_clock_matrix([], snapshot=Snapshot(collected_at=now, accounts=[account]), color=False, width=110)
+    expiry = (now + timedelta(days=59, hours=1)).date().isoformat()
+    assert f"59d left ({expiry}) · ↓ $300.00" in text
+
+
+def test_prepaid_alert_row_keeps_the_countdown():
+    """The real CLI draws the prepaid INFO alert's row, not the inventory row."""
+    from aiuse.models import Urgency, UseOrLoseAlert
+
+    now = utcnow()
+    expires = now + timedelta(days=59, hours=1)
+    account = AccountUsage(
+        source="google_developer",
+        provider="googledeveloper",
+        account="technoeuphora@gmail.com",
+        billing_kind=BillingKind.PREPAID_BALANCE,
+        balance_usd=300.0,
+        expires_at=expires,
+        requires_operator_approval=True,
+    )
+    alert = UseOrLoseAlert(
+        urgency=Urgency.INFO,
+        provider="googledeveloper",
+        account="technoeuphora@gmail.com",
+        window_label="↓ $300.00",
+        remaining_percent=0.0,
+        days_until_reset=None,
+        plan=None,
+        message="googledeveloper: ↓ $300.00 prepaid balance",
+        source="google_developer",
+        score=0.0,
+        kind="prepaid",
+        requires_operator_approval=True,
+    )
+    snapshot = Snapshot(collected_at=now, accounts=[account])
+    text = render_clock_matrix([alert], snapshot=snapshot, color=False, width=110)
+    assert f"59d left ({expires.date().isoformat()}) · ↓ $300.00" in text
+
+
+def test_codexbar_account_survives_when_native_cannot_read_chrome():
+    """Native: error + welcome credit. CodexBar's other account must still show."""
+    from aiuse.collectors.runner import _rows_from_primary
+
+    welcome = AccountUsage(
+        source="google_developer", provider="googledeveloper", account="t@example.com", balance_usd=300.0
+    )
+    native_error = AccountUsage(source="google_developer", provider="googledeveloper", error="cannot read Chrome")
+    codexbar_same = AccountUsage(
+        source="codexbar", provider="googledeveloper", account="t@example.com", balance_usd=1.0
+    )
+    codexbar_other = AccountUsage(
+        source="codexbar", provider="googledeveloper", account="d@example.com", balance_usd=100.0
+    )
+    by_source = {"google_developer": [native_error, welcome], "codexbar": [codexbar_same, codexbar_other]}
+    rows = _rows_from_primary("googledeveloper", "google_developer", by_source, [])
+    assert rows == [welcome, codexbar_other]
+    # A clean native read stays authoritative.
+    by_source["google_developer"] = [welcome]
+    assert _rows_from_primary("googledeveloper", "google_developer", by_source, []) == [welcome]
+
+
+def test_benefit_credit_carries_its_expiry_for_the_countdown():
+    account = _account_from_credit("djbclark@gmail.com", _credit(), _NOW)
+    assert account is not None
+    assert account.expires_at is not None
+    assert account.expires_at == account.windows[0].resets_at

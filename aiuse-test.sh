@@ -12,4 +12,7 @@ set -euo pipefail
 export AIUSE_SKIP_HOMEBREW_FORMULA=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec uv run --project "$ROOT" aiuse "$@"
+# The Homebrew formula ships browser-cookie3; without the chrome-refresh extra
+# the Google Developer collector cannot read Chrome sessions and this run would
+# differ from the release (2026-11-30: no credit expiry countdown).
+exec uv run --project "$ROOT" --extra chrome-refresh aiuse "$@"

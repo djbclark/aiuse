@@ -168,3 +168,34 @@ def test_usage_sources_lists_paseo_as_active_tool():
     claude = next(row for row in report["providers"] if row["provider"] == "claude")
     paseo_row = next(source for source in claude["sources"] if source["id"] == "paseo")
     assert paseo_row["status"] == "active"
+
+
+def test_stopped_daemon_is_one_line_error(monkeypatch):
+    from aiuse.collectors.base import CollectorError
+
+    envelope = (
+        "no JSON from paseo usage ls --json: {\n"
+        '  "error": {\n'
+        '    "code": "DAEMON_NOT_RUNNING",\n'
+        '    "message": "Cannot connect to daemon at home /h/.paseo: Daemon is not running",\n'
+        '    "details": "Start with: paseo daemon start"\n'
+        "  }\n"
+        "}"
+    )
+
+    def fail(argv, timeout):
+        raise CollectorError(envelope)
+
+    monkeypatch.setattr(paseo_mod, "which", lambda cmd: f"/bin/{cmd}")
+    monkeypatch.setattr(paseo_mod, "run_json", fail)
+    with pytest.raises(CollectorError) as info:
+        collect_paseo()
+    message = str(info.value)
+    assert "\n" not in message
+    assert "DAEMON_NOT_RUNNING" in message
+
+
+def test_other_paseo_errors_keep_code_and_message():
+    envelope = 'x: {"error": {"code": "BOOM", "message": "bad\\n  thing"}}'
+    assert paseo_mod._short_error(envelope) == "paseo usage ls failed (BOOM): bad thing"
+    assert paseo_mod._short_error("exit 1") == "exit 1"

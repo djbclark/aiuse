@@ -897,6 +897,19 @@ def _rows_from_primary(
         # Keep every cswap slot (live + errored) for multi-account identity.
         return primary_rows
     live = [a for a in primary_rows if _has_live_data(a)]
+    if live and provider == "googledeveloper" and any(a.error for a in primary_rows):
+        # The native collector could not read Chrome (no browser-cookie3, or
+        # macOS privacy) but still reported a config-recorded welcome credit.
+        # Keep the fallback's browser-session accounts it never saw.
+        have = {(a.account or "").casefold() for a in live}
+        for source in PROVIDER_SOURCE_PRIORITY.get(provider, ()):
+            if source == primary:
+                continue
+            for row in by_source.get(source, []):
+                key = (row.account or "").casefold()
+                if _has_live_data(row) and key not in have:
+                    live.append(row)
+                    have.add(key)
     if live:
         return live
     # A Max-plan OpenUsage.ai row with zero windows is an identity

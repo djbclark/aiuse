@@ -12,6 +12,21 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Show the Google Developer credit expiry countdown in the real table
+  (`59d left (2027-01-28) · ↓ $300.00`): the prepaid alert row that stands in
+  for the account now carries it, it leads the note so the operator notice
+  cannot clip it, and only an explicit `expires_at` counts down (a prepaid
+  wallet's window reset no longer reads as an expiry).
+- Keep a config-recorded Cloud Billing welcome credit when Chrome cannot be
+  read (no `browser-cookie3`, or macOS privacy denies the profile folder), and
+  keep CodexBar's other Google Developer accounts in that case.
+- `aiuse-test.sh` installs the `chrome-refresh` extra, so the working tree
+  reads Google Developer accounts like the Homebrew release does.
+- A stopped Paseo daemon (often a restart in progress) is one line,
+  `paseo daemon not running (DAEMON_NOT_RUNNING)`, instead of a JSON dump.
+
 ## [5.6.2] - 2026-11-29
 
 ### Fixed

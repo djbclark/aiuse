@@ -115,3 +115,23 @@ def test_reexec_target_when_module_file_deleted_or_cellar_upgraded(monkeypatch, 
     # Running from the current 3.8.0 Cellar does not re-exec
     new_mod = cellar_new / "libexec/lib/python3.14/site-packages/aiuse/collectors/caam.py"
     assert hf.reexec_target(new_mod, argv0=str(new_bin), prefixes=(prefix,)) is None
+
+
+def test_aiuse_test_script_skip_beats_a_caam_formula(monkeypatch, tmp_path: Path):
+    """aiuse-test.sh runs .venv/bin/aiuse with the skip set; it must not exec."""
+    prefix = tmp_path / "opt" / "aiuse"
+    _formula(prefix, with_caam=True)
+    monkeypatch.setattr(hf, "FORMULA_PREFIXES", (prefix,))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("AIUSE_SKIP_HOMEBREW_FORMULA", "1")
+    monkeypatch.setattr(hf.sys, "argv", [str(tmp_path / ".venv" / "bin" / "aiuse")])
+    monkeypatch.setattr(hf.os, "execv", lambda *_a: (_ for _ in ()).throw(AssertionError("exec")))
+    hf.prefer_homebrew_formula()
+
+
+def test_python_dash_m_aiuse_stays_in_this_interpreter(monkeypatch, tmp_path: Path):
+    """``python -m aiuse`` is an explicit choice of interpreter; never swap it out."""
+    prefix = tmp_path / "opt" / "aiuse"
+    _formula(prefix, with_caam=True)
+    monkeypatch.setattr(hf.sys, "argv", ["python", "-m", "aiuse"])
+    assert hf.formula_command("python", (prefix,)) is None

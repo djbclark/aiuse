@@ -43,16 +43,17 @@ def collect_google_developer(
     Developer Program benefits page only has the current monthly grant, so a
     free-trial credit such as the $300 on technoeuphora never appears there.
     """
-    try:
-        headers = _chrome_cookie_header()
-    except CollectorError as exc:
-        return [_error(str(exc))]
-    if not headers:
-        headers = []
-
     found: list[AccountUsage] = []
     seen: set[str] = set()
     now = utcnow()
+    try:
+        headers = _chrome_cookie_header()
+    except CollectorError as exc:
+        # Still report config-recorded welcome credits: they need no cookie.
+        found.append(_error(str(exc)))
+        headers = []
+    if not headers:
+        headers = []
     for header in headers:
         for index in range(_MAX_ACCOUNTS):
             page = _get(f"{_ORIGIN}/benefits?authuser={index}", header, timeout=timeout)
@@ -232,11 +233,18 @@ def _chrome_cookie_header() -> list[str] | None:
 def _chrome_profiles() -> list[str]:
     if not _CHROME_ROOT.is_dir():
         return []
-    names = [
-        path.name
-        for path in _CHROME_ROOT.iterdir()
-        if path.is_dir() and (path.name == "Default" or path.name.startswith("Profile "))
-    ]
+    try:
+        names = [
+            path.name
+            for path in _CHROME_ROOT.iterdir()
+            if path.is_dir() and (path.name == "Default" or path.name.startswith("Profile "))
+        ]
+    except OSError as exc:
+        # macOS privacy (TCC) denies Chrome's folder to a process without Full
+        # Disk Access, e.g. an agent under a daemon rather than the terminal.
+        raise CollectorError(
+            f"cannot read Chrome profiles ({exc.strerror or exc}); grant this terminal Full Disk Access"
+        ) from exc
     return sorted(names, key=lambda name: (name != "Default", name))
 
 
@@ -381,6 +389,7 @@ def _account_from_credit(email: str, credit: list[Any], now: datetime) -> Accoun
         account=email,
         plan="Browser session",
         billing_kind=BillingKind.PREPAID_BALANCE,
+        expires_at=expires,
         windows=[window],
         balance_usd=left,
         notes=notes,
