@@ -244,7 +244,10 @@ Full path-by-path map with "read when" hints:
   console entry (`.venv/bin/aiuse`, `aiuse-test.sh`) re-execs into the installed
   Homebrew release (`prefer_homebrew_formula`), so without it a smoke run shows
   the released code, not your change (2026-10-13: the `↻` marker looked absent
-  until set). For a display or collector change, run
+  until set). Prefer `./aiuse-test.sh`: it adds the `chrome-refresh` extra
+  that a plain `.venv` lacks, and an agent under Paseo cannot read Chrome
+  at all ([`docs/googledeveloper-quota.md`](docs/googledeveloper-quota.md)).
+  For a display or collector change, run
   `./aiuse-test.sh watch --once` before a normal `./aiuse-test.sh` and before
   any other test. Watch reuses a snapshot younger than its interval, so a
   normal run first rewrites that file and hides a bug that shows up only when
