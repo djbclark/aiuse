@@ -154,7 +154,10 @@ def test_matrix_scope_is_the_email_and_both_accounts_show():
     assert "djbclark@gmail.com" in text
     assert "technoeuphora@gmail.com" in text
     assert "$300.00" in text
-    assert "AI: Do not use without asking operator" in text
+    assert "AI: ask operator" in text or "AI: Do not use without asking operator" in text
+    for line in text.splitlines():
+        if "googledev" in line:
+            assert len(line) <= 104, line
 
 
 def test_unreadable_chrome_folder_is_a_collector_error(monkeypatch, tmp_path):
@@ -314,6 +317,54 @@ def test_narrow_matrix_pool_labels_are_short_and_distinct():
     assert sorted(labels) == ["googledev/djbclark", "googledev/t-e"]
     assert f"59d left ({expires.date().isoformat()}) · ↓ $300.00" in text
     assert "@" not in "".join(lines).split("left")[0]
+    assert all(len(line) <= 104 for line in lines)
+
+
+def test_googledev_lines_stay_within_overall_char_limit_and_preserve_key_info():
+    """Across narrow and wide widths, googledev lines stay compact without dropping balance, countdown, or gate."""
+    from aiuse.report import _GOOGLEDEV_LINE_LIMIT
+
+    now = utcnow()
+    accounts = [
+        AccountUsage(
+            source="google_developer",
+            provider="googledeveloper",
+            account="djbclark@gmail.com",
+            billing_kind=BillingKind.PREPAID_BALANCE,
+            balance_usd=100.0,
+            expires_at=now + timedelta(days=355, hours=1),
+            requires_operator_approval=True,
+        ),
+        AccountUsage(
+            source="google_developer",
+            provider="googledeveloper",
+            account="david.barnhart.clark@gmail.com",
+            billing_kind=BillingKind.PREPAID_BALANCE,
+            balance_usd=300.0,
+            expires_at=now + timedelta(days=58, hours=1),
+            requires_operator_approval=True,
+        ),
+        AccountUsage(
+            source="codexbar",
+            provider="codex",
+            account="user@example.com",
+            windows=[QuotaWindow(label="weekly", used_percent=50.0, remaining_percent=50.0, window_minutes=10080)],
+        ),
+    ]
+    snap = Snapshot(collected_at=now, accounts=accounts)
+    for width in (80, 96, 110, 140, 200):
+        text = render_clock_matrix([], snapshot=snap, color=False, width=width)
+        lines = [line for line in text.splitlines() if "googledev" in line]
+        assert len(lines) == 2
+        cap = min(width, _GOOGLEDEV_LINE_LIMIT)
+        for line in lines:
+            assert len(line) <= cap, (width, len(line), line)
+            assert "(AI: ask operator)" in line or "(AI: Do not use without asking operator)" in line
+            assert "↓ $" in line
+            assert "d left" in line or "d ·" in line
+        if width <= 110:
+            # Long email local part is truncated in folded POOL column so it never blows up column width.
+            assert any("googledev/david.ba…" in line for line in lines)
 
 
 # --- parsed-result cache ----------------------------------------------------

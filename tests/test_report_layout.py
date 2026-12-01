@@ -259,38 +259,39 @@ def _table_header(board):
     return next(i for i, line in enumerate(board) if line.split()[:2] == ["##", "POOL"])
 
 
-def test_watch_board_puts_ai_legend_and_footer_above_the_table():
+def test_watch_board_puts_ai_legend_and_footer_below_the_table():
     board = _board(80)
     assert board[0].startswith("aiuse watch")
     assert "sampler " in board[0]
     assert sum(AI_JSON_NOTE in line for line in board) == 1
     header = _table_header(board)
+    assert header == 1
     ai = next(i for i, line in enumerate(board) if AI_JSON_NOTE in line)
     collected = next(i for i, line in enumerate(board) if "Collected by aiuse" in line)
     legend = next(i for i, line in enumerate(board) if "u/l = percent used" in line)
-    assert 0 < ai < legend < header
+    assert header < ai < legend < collected
     assert not any("Detail:" in line for line in board)
-    assert collected < header
-    # Nothing below the table: the last line is a table row.
-    assert board[-1].split()[0] in {"error", "empty", "n/a", "slow", "mid", "use"} or board[-1].startswith("     ")
-    assert not any("Collected by aiuse" in line or "u/l =" in line for line in board[header:])
+    # Nothing between the top watch bar and the table header.
+    assert not any("Collected by aiuse" in line or "u/l =" in line for line in board[:ai])
 
 
 def test_watch_board_narrow_stacks_ai_and_meta_on_separate_rows():
     board = _board(80)
+    header = _table_header(board)
     ai = next(i for i, line in enumerate(board) if AI_JSON_NOTE in line)
     meta = next(i for i, line in enumerate(board) if "Collected by aiuse" in line)
-    assert ai != meta
+    assert header < ai < meta
     assert board[ai].strip() == AI_JSON_NOTE
-    assert board[1].strip() == AI_JSON_NOTE
 
 
 def test_watch_board_wide_puts_meta_right_of_the_ai_line_on_one_row():
     board = _board(200)
     header = _table_header(board)
-    table_width = max(len(line) for line in board[header:])
-    row = next(line for line in board if AI_JSON_NOTE in line)
-    assert row is board[1]
+    assert header == 1
+    ai_idx = next(i for i, line in enumerate(board) if AI_JSON_NOTE in line)
+    table_width = max(len(line) for line in board[header:ai_idx])
+    row = board[ai_idx]
+    assert ai_idx > header
     assert row.startswith(AI_JSON_NOTE)
     assert "Collected by aiuse ? at" in row
     meta = row[row.index("Collected by aiuse") :]
@@ -301,7 +302,7 @@ def test_watch_board_wide_puts_meta_right_of_the_ai_line_on_one_row():
     assert row[len(AI_JSON_NOTE) :].startswith("   Collected by")
     # The meta line is no longer repeated in the footer.
     assert sum("Collected by aiuse" in line for line in board) == 1
-    assert "u/l =" in board[2]
+    assert "u/l =" in board[ai_idx + 1]
 
 
 def test_side_by_side_right_aligns_to_the_board_width_and_ignores_ansi():
@@ -321,10 +322,11 @@ def test_side_by_side_right_aligns_to_the_board_width_and_ignores_ansi():
     assert ClockMatrixParts(table=[], center_width=0, avail=60).side_by_side("a", "b") is None
 
 
-def test_watch_board_wide_keeps_collector_errors_above_the_table():
+def test_watch_board_wide_keeps_collector_errors_below_the_table():
     board = _board(200, errors=["tokscale: boom"])
     header = _table_header(board)
-    assert any("tokscale: boom" in line for line in board[:header])
+    assert header == 1
+    assert any("tokscale: boom" in line for line in board[header + 1 :])
     assert sum("Collected by aiuse" in line for line in board) == 1
 
 
@@ -337,10 +339,13 @@ def test_watch_board_wide_but_too_tight_for_both_falls_back_to_stacked_rows():
     assert not any(AI_JSON_NOTE in line and "Collected by" in line for line in stacked)
 
 
-def test_watch_board_quiet_keeps_the_ai_line_and_drops_the_footer():
+def test_watch_board_quiet_keeps_the_ai_line_below_table_and_drops_the_footer():
     for width in (80, 200):
         board = _board(width, quiet=True)
-        assert board[1].strip() == AI_JSON_NOTE
+        header = _table_header(board)
+        ai = next(i for i, line in enumerate(board) if AI_JSON_NOTE in line)
+        assert header == 1 and ai > header
+        assert board[ai].strip() == AI_JSON_NOTE
         assert not any("Collected by aiuse" in line for line in board)
 
 

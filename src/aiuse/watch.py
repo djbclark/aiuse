@@ -300,15 +300,16 @@ def render_watch_board(
     key_note: str | None = None,
     width: int | None = None,
 ) -> str:
-    """Header, then one centered block (AI line, legend, collection footer), then the table.
+    """Top watch bar, then the table, then the centered bottom block (AI line, legend, footer).
+
+    Keeping the table right below the top bar means a short terminal clips only
+    the legend/footer at the bottom rather than cutting off account rows.
 
     When the AI line and the ``Collected by aiuse …`` meta line both fit on the
     terminal they share one row (AI flush left, meta flush right at the table's
     width, or as far right as the two need); otherwise they stack, each
     centered, as before. ``width`` overrides the
     terminal width (tests).
-
-    Nothing follows the table, so its last rows stay on screen.
 
     ``last`` is when the data on the board was collected, which is not when
     the board last refreshed: a frame can come from a snapshot the scheduled
@@ -345,10 +346,9 @@ def render_watch_board(
         )
     header_bits.append("q/esc quit · u now · a all")
     lines = [" · ".join(header_bits)]
-    if error:
-        lines.append(f"collect error: {error}")
     if snapshot is not None:
         parts = render_clock_matrix_parts(alerts, snapshot=snapshot, config=config, color=color, width=width)
+        lines.extend(parts.table)
         footer_rows: list[str] = []
         if not quiet:
             footer = render_stderr_meta(snapshot, alerts, color=color, ai_note=False).rstrip()
@@ -364,8 +364,11 @@ def render_watch_board(
             lines.append(parts.ai_line)
         lines.extend(parts.legend)
         lines.extend(parts.center(row) for row in footer_rows)
-        lines.extend(parts.table)
+        if error:
+            lines.append(f"collect error: {error}")
     else:
+        if error:
+            lines.append(f"collect error: {error}")
         lines.append("waiting for first collection…")
     return "\n".join(lines)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -248,6 +249,12 @@ _OTHER_CUT_WIDTH = len(_OTHER_CUT_ELLIPSIS) + len(_OTHER_CUT_SCISSORS)
 # OTHER is trimmed no narrower than its own header; past that the PACE columns give way.
 _OTHER_MIN_WIDTH = len("OTHER")
 _ACCOUNT_MAX_WIDTH = 9
+# Overall character limit for Google Developer situation lines so long expiry
+# notes and operator notices stay compact while keeping countdown, amount, and
+# the short operator gate readable.
+_GOOGLEDEV_LINE_LIMIT = 104
+_EXPIRY_DATE_PAREN_RE = re.compile(r"\b(\d+d\s+left)\s+\(\d{4}-\d{2}-\d{2}\)")
+_EXPIRY_LEFT_RE = re.compile(r"\b(\d+d)\s+left\b")
 _OPERATOR_GATE_TEXT = f"({OPERATOR_APPROVAL_NOTICE})"
 # Shorter wording for terminals too narrow for the full text; keeps the instruction readable.
 _OPERATOR_GATE_SHORT = "(AI: ask operator)"
@@ -1265,7 +1272,7 @@ def _row_identity(
         return row.service, _truncate_account(row.account), scope
     parts = [row.service]
     if row.service in account_needed and row.account != "—":
-        parts.append(row.account)
+        parts.append(_truncate_account(row.account))
     # A scope that only repeats the account (Google Developer rows carry the
     # email in SCOPE) adds length and no information to the folded label.
     if row.service in scope_needed and row.scope != "—" and row.scope != row.account_full:
@@ -2516,11 +2523,12 @@ def render_clock_matrix_parts(
             prefix = " ".join(cells)
             as_of = _row_as_of(row)
             stale_suffix = f" {as_of}" if as_of else ""
-            room = avail - (len(_strip_ansi(prefix)) + 1 + len(stale_suffix))
+            line_limit = min(avail, _GOOGLEDEV_LINE_LIMIT) if row.service == "googledev" else avail
+            room = line_limit - (len(_strip_ansi(prefix)) + 1 + len(stale_suffix))
             pieces = [prefix, s.dim(_situation_body(row.note, gated=_row_shows_gate(row), width=room))]
             if as_of:
                 pieces.append(s.yellow(as_of))
-            line = _clamp_display_width(" ".join(pieces).rstrip(), avail)
+            line = _clamp_display_width(" ".join(pieces).rstrip(), line_limit)
             lines.append(s.zebra_bg(line, zebra_width) if row_idx % 2 else line)
             for note in row.sublimit_notes:
                 lines.append(_clamp_display_width(s.dim(f"        {note}"), avail))
@@ -3047,22 +3055,41 @@ def _brief_alert_line(alert: UseOrLoseAlert, s: _Style, *, kind: str) -> str:
     )
 
 
+def _situation_note_variants(note: str) -> list[str]:
+    """Progressively shorter forms of a situation note, preserving countdown and balance."""
+    variants = [note]
+    no_date = _EXPIRY_DATE_PAREN_RE.sub(r"\1", note)
+    if no_date != note:
+        variants.append(no_date)
+    compact = _EXPIRY_LEFT_RE.sub(r"\1", no_date)
+    if compact != variants[-1]:
+        variants.append(compact)
+    return variants
+
+
 def _situation_body(note: str, *, gated: bool, width: int) -> str:
     """``* [note]``, with the operator notice inside the brackets when ``gated``.
 
     A clock row still centers the notice across 5H and WEEK. This path is only
-    for a row that has no clock cells. The short wording is used when the full
-    notice would be cut off.
+    for a row that has no clock cells. When the line is too tight for the full
+    notice, fall back to the short notice and then progressively shorter expiry
+    forms so the countdown, amount, and gate notice stay readable.
     """
+    variants = _situation_note_variants(note)
     if not gated:
-        return _situation_text(note, width)
+        for candidate in variants:
+            rendered = _situation_text(candidate, width)
+            if width <= 0 or not rendered.endswith("…]"):
+                return rendered
+        return _situation_text(variants[-1], width)
     full = _situation_text(f"{note} {_OPERATOR_GATE_TEXT}", width)
     if width <= 0 or _OPERATOR_GATE_TEXT in full:
         return full
-    short = _situation_text(f"{note} {_OPERATOR_GATE_SHORT}", width)
-    if _OPERATOR_GATE_SHORT in short:
-        return short
-    return full
+    for candidate in variants:
+        short = _situation_text(f"{candidate} {_OPERATOR_GATE_SHORT}", width)
+        if _OPERATOR_GATE_SHORT in short:
+            return short
+    return _situation_text(f"{variants[-1]} {_OPERATOR_GATE_SHORT}", width)
 
 
 def _situation_text(note: str, width: int) -> str:
