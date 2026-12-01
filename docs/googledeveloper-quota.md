@@ -55,7 +55,11 @@ has a row (live or cached) does not also get its welcome credit row.
 
 To refresh, run `aiuse --update-cache` from Terminal or iTerm with Full Disk
 Access, not inside a Paseo agent. It reads Chrome live, rewrites the cache and
-prints each account with its expiry date. Exit 0 on success, 1 when Chrome
+prints each account with its expiry date. It also prints, on stderr, one line per
+Chrome profile (every `Default` and `Profile N` folder plus any profile Chrome's
+`Local State` lists) and per signed-in account: cookies unreadable and why, no
+Google cookies, no signed-in account, no credit, or credit found. Cookie values
+are never printed. Exit 0 on success, 1 when Chrome
 cannot be read, no credit is found, or the collector is disabled
 (`[disabled_services]` is honoured, never overridden). It writes no snapshot,
 ledger or `latest.json`.

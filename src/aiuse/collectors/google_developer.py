@@ -81,35 +81,51 @@ def collect_google_developer(
     return found
 
 
-def update_cache(*, timeout: float = 30.0) -> tuple[list[AccountUsage], str | None]:
+def update_cache(*, timeout: float = 30.0, notes: list[str] | None = None) -> tuple[list[AccountUsage], str | None]:
     """Read Chrome now and rewrite the cache: ``(accounts, error)``.
 
     Never serves the old cache, so a failure to read Chrome is reported rather
-    than hidden. An empty, error-free read leaves the cache untouched.
+    than hidden. An empty, error-free read leaves the cache untouched. ``notes``
+    collects one line per Chrome profile and signed-in account (no cookie
+    values), so the operator can see why an account was or was not read.
     """
     now = utcnow()
-    live, error = _live_accounts(timeout, now)
+    live, error = _live_accounts(timeout, now, notes)
     if error is None and live:
         _write_cache(live, now)
     return live, error
 
 
-def _live_accounts(timeout: float, now: datetime) -> tuple[list[AccountUsage], str | None]:
+def _note(notes: list[str] | None, text: str) -> None:
+    if notes is not None:
+        notes.append(text)
+
+
+def _live_accounts(
+    timeout: float, now: datetime, notes: list[str] | None = None
+) -> tuple[list[AccountUsage], str | None]:
     """Accounts read from the benefits page with Chrome cookies, or an error text."""
     found: list[AccountUsage] = []
     seen: set[str] = set()
     try:
-        headers = _chrome_cookie_header() or []
+        headers = _chrome_cookie_header(notes) or []
     except CollectorError as exc:
         return [], str(exc)
-    for header in headers:
+    for number, header in enumerate(headers, start=1):
+        label = f"cookie set {number}"
         for index in range(_MAX_ACCOUNTS):
             page = _get(f"{_ORIGIN}/benefits?authuser={index}", header, timeout=timeout)
             if page is None:
+                if index == 0:
+                    _note(notes, f"{label}: benefits page could not be fetched")
                 break
             token = _page_value(page, "SNlM0e")
             email = _page_value(page, "oPEP7c")
-            if not token or not email or email.casefold() in seen:
+            if not token or not email:
+                if index == 0:
+                    _note(notes, f"{label}: benefits page shows no signed-in account")
+                break
+            if email.casefold() in seen:
                 break
             body = _post_benefits(index, token, header, timeout=timeout)
             credit = _credit_benefit(body) if body else None
@@ -117,8 +133,11 @@ def _live_accounts(timeout: float, now: datetime) -> tuple[list[AccountUsage], s
             if account is None:
                 # Signed in, but no Developer Program credit. A configured Cloud
                 # Billing welcome credit for this same email may still apply.
+                why = "no benefits response" if not body else "no Developer Program credit found"
+                _note(notes, f"{label} authuser={index}: {email}: {why}")
                 continue
             seen.add(email.casefold())
+            _note(notes, f"{label} authuser={index}: {email}: credit found")
             found.append(account)
     return found, None
 
@@ -343,7 +362,7 @@ def _error(message: str) -> AccountUsage:
     return AccountUsage(source="google_developer", provider="googledeveloper", error=message)
 
 
-def _chrome_cookie_header() -> list[str] | None:
+def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
     """Cookie headers for ``me.developers.google.com``, one per Chrome profile, or None.
 
     Raises :class:`CollectorError` when the cookie library is missing, so the
@@ -360,13 +379,19 @@ def _chrome_cookie_header() -> list[str] | None:
     for profile in _chrome_profiles():
         cookie_file = _chrome_cookie_file(profile)
         if cookie_file is None:
+            _note(notes, f"profile {profile!r}: no cookie database")
             continue
         try:
             jar = browser_cookie3.chrome(cookie_file=str(cookie_file), domain_name="google.com")
-        except Exception:
+        except Exception as exc:
             # A locked or unreadable profile is skipped, not fatal: this collector
             # also runs inside tests and on machines with no Google session, and a
             # profile Chrome currently holds open must not fail the whole collect.
+            detail = str(exc).splitlines()[0][:120] if str(exc) else ""
+            _note(
+                notes,
+                f"profile {profile!r}: cookies unreadable ({type(exc).__name__}{': ' + detail if detail else ''})",
+            )
             continue
         pairs: list[str] = []
         seen: set[str] = set()
@@ -385,6 +410,9 @@ def _chrome_cookie_header() -> list[str] | None:
             # One header per profile: the same cookie name means a different
             # Google account in each profile, so merging them would drop one.
             headers.append("; ".join(pairs))
+            _note(notes, f"profile {profile!r}: cookie set {len(headers)} ({len(pairs)} Google cookies)")
+        else:
+            _note(notes, f"profile {profile!r}: no Google cookies (not signed in to Google)")
     return headers or None
 
 
@@ -403,7 +431,27 @@ def _chrome_profiles() -> list[str]:
         raise CollectorError(
             f"cannot read Chrome profiles ({exc.strerror or exc}); grant this terminal Full Disk Access"
         ) from exc
-    return sorted(names, key=lambda name: (name != "Default", name))
+    names = sorted(set(names) | _local_state_profiles(), key=lambda name: (name != "Default", name))
+    return names
+
+
+def _local_state_profiles() -> set[str]:
+    """Profile folders Chrome's ``Local State`` lists, whatever their folder name."""
+    try:
+        data = json.loads((_CHROME_ROOT / "Local State").read_text("utf-8"))
+    except (OSError, ValueError):
+        return set()
+    cache = data.get("profile", {}).get("info_cache") if isinstance(data, dict) else None
+    if not isinstance(cache, dict):
+        return set()
+    return {
+        name
+        for name in cache
+        if isinstance(name, str)
+        and "/" not in name
+        and name not in {"System Profile", "Guest Profile"}
+        and (_CHROME_ROOT / name).is_dir()
+    }
 
 
 def _chrome_cookie_file(profile: str) -> Path | None:

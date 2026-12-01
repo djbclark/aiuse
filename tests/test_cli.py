@@ -756,16 +756,16 @@ def test_update_cache_exit_codes(monkeypatch, tmp_path, capsys):
         account="a@example.com",
         expires_at=utcnow(),
     )
-    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0: ([row], None))
+    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0, notes=None: ([row], None))
     assert main(["--update-cache", "--config", str(config)]) == 0
     assert "a@example.com" in capsys.readouterr().out
 
-    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0: ([], "cannot read Chrome profiles"))
+    monkeypatch.setattr(collector, "update_cache", lambda timeout=30.0, notes=None: ([], "cannot read Chrome profiles"))
     assert main(["--update-cache", "--config", str(config)]) == 1
     err = capsys.readouterr().err
     assert "Full Disk Access" in err and "Paseo" in err
 
-    def must_not_run(timeout=30.0):
+    def must_not_run(timeout=30.0, notes=None):
         raise AssertionError("update_cache must not run for a disabled collector")
 
     config.write_text('[disabled_services]\ngoogledeveloper = "off"\n', encoding="utf-8")

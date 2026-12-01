@@ -29,6 +29,10 @@ Releases before 3.9.0 are in the
   successful Chrome read and serve them, marked cached or stale, when a process
   without Full Disk Access cannot read Chrome; `aiuse --update-cache` refreshes
   the cache from a terminal that can.
+- `aiuse --update-cache` prints what it read from each Chrome profile and
+  signed-in account, so an empty read shows which profile or account was missed
+  and why. Profiles listed in Chrome's `Local State` are read as well as
+  `Default` and `Profile N` folders.
 
 ### Fixed
 

@@ -1239,7 +1239,14 @@ def _run_update_cache(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
-    accounts, error = update_cache(timeout=timeout_for(config, "google_developer"))
+    notes: list[str] = []
+    accounts, error = update_cache(timeout=timeout_for(config, "google_developer"), notes=notes)
+    if notes:
+        # Profile and account outcomes (never cookie values), so an empty read
+        # shows which profile or account was missed and why.
+        print("Chrome profiles read:", file=sys.stderr)
+        for line in notes:
+            print(f"  {line}", file=sys.stderr)
     if error is not None:
         print(f"error: could not refresh the Google Developer Program cache: {error}", file=sys.stderr)
         print(

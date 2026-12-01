@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import sys
 from datetime import datetime, timedelta, timezone
 
 from aiuse.collectors.google_developer import _account_from_credit, _credit_benefit, _page_value
@@ -59,7 +61,7 @@ def test_unapplied_credit_is_still_reported():
 def test_welcome_credit_adds_the_other_account(monkeypatch):
     import aiuse.collectors.google_developer as collector
 
-    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda: [])
+    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda notes=None: [])
     monkeypatch.setattr(collector, "_gcloud_account", lambda: "technoeuphora@gmail.com")
     rows = collector.collect_google_developer(
         welcome_credits=[
@@ -81,7 +83,7 @@ def test_welcome_credit_survives_a_missing_cookie_library(monkeypatch):
     import aiuse.collectors.google_developer as collector
     from aiuse.collectors.base import CollectorError
 
-    def no_cookies() -> list[str]:
+    def no_cookies(notes=None) -> list[str]:
         raise CollectorError("browser-cookie3 is not installed")
 
     monkeypatch.setattr(collector, "_chrome_cookie_header", no_cookies)
@@ -320,7 +322,7 @@ def _live_chrome(monkeypatch, collector, *, left: float = 87.0):
 
     payload = json.dumps([[_credit(100, left)]])
     body = f"1\n{json.dumps([['wrb.fr', 'Ro0AYc', payload]])}\n"
-    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda: ["SID=SECRETCOOKIE"])
+    monkeypatch.setattr(collector, "_chrome_cookie_header", lambda notes=None: ["SID=SECRETCOOKIE"])
     monkeypatch.setattr(
         collector,
         "_get",
@@ -334,7 +336,7 @@ def _live_chrome(monkeypatch, collector, *, left: float = 87.0):
 def _deny_chrome(monkeypatch, collector):
     from aiuse.collectors.base import CollectorError
 
-    def deny():
+    def deny(notes=None):
         raise CollectorError(
             "cannot read Chrome profiles (Operation not permitted); grant this terminal Full Disk Access"
         )
@@ -487,3 +489,57 @@ def test_update_cache_reports_the_error_instead_of_serving_the_cache(monkeypatch
     _deny_chrome(monkeypatch, collector)
     accounts, error = collector.update_cache()
     assert accounts == [] and error is not None and "Full Disk Access" in error
+
+
+# --- profile enumeration and --update-cache notes ---------------------------
+
+
+def test_profiles_include_local_state_names_and_skip_system_profiles(tmp_path, monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    root = tmp_path / "chrome-root"
+    for name in ("Default", "Profile 1", "Work", "System Profile"):
+        (root / name).mkdir(parents=True)
+    cache = {name: {} for name in ("Default", "Profile 1", "Work", "System Profile", "Gone")}
+    (root / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}), encoding="utf-8")
+    monkeypatch.setattr(collector, "_CHROME_ROOT", root)
+    assert collector._chrome_profiles() == ["Default", "Profile 1", "Work"]
+
+
+def test_cookie_header_notes_each_profile_without_cookie_values(tmp_path, monkeypatch):
+    import types
+
+    import aiuse.collectors.google_developer as collector
+
+    root = tmp_path / "chrome-root"
+    for name in ("Default", "Profile 1", "Profile 2"):
+        (root / name / "Network").mkdir(parents=True)
+        (root / name / "Network" / "Cookies").write_bytes(b"")
+    monkeypatch.setattr(collector, "_CHROME_ROOT", root)
+
+    def chrome(cookie_file, domain_name):
+        if "/Default/" in cookie_file:
+            raise RuntimeError("Unable to get key for cookie decryption")
+        if "/Profile 2/" in cookie_file:
+            return []
+        return [types.SimpleNamespace(domain=".google.com", name="SID", value="SECRETCOOKIE")]
+
+    monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=chrome))
+    notes: list[str] = []
+    assert collector._chrome_cookie_header(notes) == ["SID=SECRETCOOKIE"]
+    text = "\n".join(notes)
+    assert "'Default': cookies unreadable (RuntimeError: Unable to get key" in text
+    assert "'Profile 1': cookie set 1 (1 Google cookies)" in text
+    assert "'Profile 2': no Google cookies" in text
+    assert "SECRETCOOKIE" not in text
+
+
+def test_update_cache_notes_name_each_account(monkeypatch):
+    import aiuse.collectors.google_developer as collector
+
+    _live_chrome(monkeypatch, collector)
+    notes: list[str] = []
+    accounts, error = collector.update_cache(notes=notes)
+    assert error is None and len(accounts) == 1
+    assert "cookie set 1 authuser=0: djbclark@gmail.com: credit found" in notes
+    assert not any("SECRET" in line for line in notes)
