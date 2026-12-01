@@ -27,6 +27,13 @@ from aiuse.models import AccountUsage, BillingKind, QuotaWindow, utcnow
 from .base import CollectorError
 
 _ORIGIN = "https://me.developers.google.com"
+_HOST = "me.developers.google.com"
+# Google serves a reduced page, without the WIZ_global_data values read below,
+# to clients it does not recognise; present as the desktop Chrome the cookies come from.
+_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 _CHROME_ROOT = Path.home() / "Library/Application Support/Google/Chrome"
 _MAX_ACCOUNTS = 8
 # Benefit type 19 is the monthly Gen AI & Cloud credit (CodexBar's plugin).
@@ -123,7 +130,7 @@ def _live_accounts(
             email = _page_value(page, "oPEP7c")
             if not token or not email:
                 if index == 0:
-                    _note(notes, f"{label}: benefits page shows no signed-in account")
+                    _note(notes, f"{label}: benefits page shows no signed-in account ({_page_summary(page)})")
                 break
             if email.casefold() in seen:
                 break
@@ -395,10 +402,12 @@ def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
             continue
         pairs: list[str] = []
         seen: set[str] = set()
-        for item in jar:
-            domain = (item.domain or "").lstrip(".").lower()
-            if domain not in {"google.com", "developers.google.com"} and not domain.endswith(".google.com"):
-                continue
+        # Only cookies a browser would send to the benefits host (RFC 6265 domain
+        # match), most specific domain first: host-only cookies of other Google
+        # hosts (OSID, __Host-*) must not shadow this host's own.
+        applicable = [item for item in jar if _cookie_applies(item.domain)]
+        applicable.sort(key=lambda item: -len((item.domain or "").lstrip(".")))
+        for item in applicable:
             value = item.value or ""
             if any(char in value for char in "\r\n;") or any(char in item.name for char in "\r\n;="):
                 continue
@@ -414,6 +423,29 @@ def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
         else:
             _note(notes, f"profile {profile!r}: no Google cookies (not signed in to Google)")
     return headers or None
+
+
+def _cookie_applies(domain: str | None) -> bool:
+    """Whether a cookie for ``domain`` is sent to the benefits host."""
+    cookie_domain = (domain or "").lstrip(".").lower()
+    return bool(cookie_domain) and (_HOST == cookie_domain or _HOST.endswith("." + cookie_domain))
+
+
+def _page_summary(page: str) -> str:
+    """Why a benefits page had no account: its title and sign-in markers, never its body."""
+    match = re.search(r"<title[^>]*>([^<]{0,80})", page, re.IGNORECASE)
+    title = " ".join(match.group(1).split()) if match else "no title"
+    markers = [
+        label
+        for label, needle in (
+            ("sign-in page", "accounts.google.com"),
+            ("WIZ_global_data", "WIZ_global_data"),
+            ("SNlM0e", '"SNlM0e"'),
+            ("oPEP7c", '"oPEP7c"'),
+        )
+        if needle in page
+    ]
+    return f"title {title!r}, {len(page)} bytes, markers: {', '.join(markers) or 'none'}"
 
 
 def _chrome_profiles() -> list[str]:
@@ -463,7 +495,7 @@ def _chrome_cookie_file(profile: str) -> Path | None:
 
 
 def _get(url: str, cookie: str, *, timeout: float) -> str | None:
-    request = urllib.request.Request(url, headers={"Accept": "text/html", "Cookie": cookie})
+    request = urllib.request.Request(url, headers={"Accept": "text/html", "Cookie": cookie, "User-Agent": _USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310  # nosemgrep
             if response.status != 200:
@@ -485,6 +517,7 @@ def _post_benefits(index: int, token: str, cookie: str, *, timeout: float) -> st
         data=form,
         headers={
             "Cookie": cookie,
+            "User-Agent": _USER_AGENT,
             "Origin": _ORIGIN,
             "Referer": f"{_ORIGIN}/benefits",
             "Content-Type": "application/x-www-form-urlencoded",

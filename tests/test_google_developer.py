@@ -543,3 +543,33 @@ def test_update_cache_notes_name_each_account(monkeypatch):
     assert error is None and len(accounts) == 1
     assert "cookie set 1 authuser=0: djbclark@gmail.com: credit found" in notes
     assert not any("SECRET" in line for line in notes)
+
+
+def test_cookie_header_sends_only_cookies_for_the_benefits_host(tmp_path, monkeypatch):
+    import types
+
+    import aiuse.collectors.google_developer as collector
+
+    root = tmp_path / "chrome-root"
+    (root / "Default" / "Network").mkdir(parents=True)
+    (root / "Default" / "Network" / "Cookies").write_bytes(b"")
+    monkeypatch.setattr(collector, "_CHROME_ROOT", root)
+    jar = [
+        types.SimpleNamespace(domain="mail.google.com", name="OSID", value="mail"),
+        types.SimpleNamespace(domain="accounts.google.com", name="__Host-GAPS", value="gaps"),
+        types.SimpleNamespace(domain=".google.com", name="SID", value="sid"),
+        types.SimpleNamespace(domain="me.developers.google.com", name="OSID", value="benefits"),
+        types.SimpleNamespace(domain=".youtube.com", name="SID", value="yt"),
+    ]
+    monkeypatch.setitem(sys.modules, "browser_cookie3", types.SimpleNamespace(chrome=lambda **_: jar))
+    (header,) = collector._chrome_cookie_header()
+    assert sorted(header.split("; ")) == ["OSID=benefits", "SID=sid"]
+
+
+def test_page_summary_names_a_sign_in_page_without_its_body():
+    from aiuse.collectors.google_developer import _page_summary
+
+    page = '<html><head><title>Sign in - Google Accounts</title></head><a href="https://accounts.google.com/x">'
+    summary = _page_summary(page)
+    assert "'Sign in - Google Accounts'" in summary and "sign-in page" in summary
+    assert "href" not in summary
