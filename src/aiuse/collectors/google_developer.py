@@ -419,7 +419,11 @@ def _chrome_cookie_header(notes: list[str] | None = None) -> list[str] | None:
             # One header per profile: the same cookie name means a different
             # Google account in each profile, so merging them would drop one.
             headers.append("; ".join(pairs))
-            _note(notes, f"profile {profile!r}: cookie set {len(headers)} ({len(pairs)} Google cookies)")
+            _note(
+                notes,
+                f"profile {profile!r}: cookie set {len(headers)} ({len(pairs)} Google cookies; "
+                f"{_auth_cookie_summary(applicable)})",
+            )
         else:
             _note(notes, f"profile {profile!r}: no Google cookies (not signed in to Google)")
     return headers or None
@@ -429,6 +433,25 @@ def _cookie_applies(domain: str | None) -> bool:
     """Whether a cookie for ``domain`` is sent to the benefits host."""
     cookie_domain = (domain or "").lstrip(".").lower()
     return bool(cookie_domain) and (_HOST == cookie_domain or _HOST.endswith("." + cookie_domain))
+
+
+_AUTH_COOKIES = ("SID", "__Secure-1PSID", "__Secure-1PSIDTS", "__Secure-3PSIDTS", "SAPISID", "OSID")
+
+
+def _auth_cookie_summary(items: list[Any]) -> str:
+    """Which session cookies are present and decrypted to text: names only, never values."""
+    states = []
+    for name in _AUTH_COOKIES:
+        values = [item.value or "" for item in items if item.name == name]
+        if not values:
+            states.append(f"{name} missing")
+        elif not values[0]:
+            states.append(f"{name} empty")
+        elif not values[0].isprintable() or not values[0].isascii():
+            states.append(f"{name} undecrypted")
+        else:
+            states.append(f"{name} ok")
+    return ", ".join(states)
 
 
 def _page_summary(page: str) -> str:

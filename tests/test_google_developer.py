@@ -529,7 +529,7 @@ def test_cookie_header_notes_each_profile_without_cookie_values(tmp_path, monkey
     assert collector._chrome_cookie_header(notes) == ["SID=SECRETCOOKIE"]
     text = "\n".join(notes)
     assert "'Default': cookies unreadable (RuntimeError: Unable to get key" in text
-    assert "'Profile 1': cookie set 1 (1 Google cookies)" in text
+    assert "'Profile 1': cookie set 1 (1 Google cookies; SID ok, __Secure-1PSID missing" in text
     assert "'Profile 2': no Google cookies" in text
     assert "SECRETCOOKIE" not in text
 
