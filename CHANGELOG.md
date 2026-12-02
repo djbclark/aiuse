@@ -10,6 +10,19 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
+## [5.9.0] - 2026-12-02
+
+### Added
+
+- `aiuse pool-of ROUTE...` ([#69](https://github.com/djbclark/aiuse/issues/69)):
+  the pool id a harness route spends, e.g. `pi/clinepass-t-e/...` is
+  `clinepass:default` and `claude/claude-opus-5-5` is `anthropic:subscription`.
+  `--distinct` exits 1 when two routes share a pool; any route it cannot
+  resolve exits 2, so an unresolvable seat is a finding rather than silence.
+  An optional `[seats]` config table names roles (`--seat thought-thread`).
+  Static and offline; see [`docs/seat-pools.md`](docs/seat-pools.md) for the
+  route grammar and what it does not cover.
+
 ## [5.8.0] - 2026-12-02
 
 ### Fixed
