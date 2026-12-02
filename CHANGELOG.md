@@ -10,21 +10,42 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
+## [5.9.1] - 2026-12-02
+
+### Fixed
+
+- `aiuse pool-of` route-grammar, gating-pool, and config validation hardening
+  ([#69](https://github.com/djbclark/aiuse/issues/69),
+  [#71](https://github.com/djbclark/aiuse/pull/71)):
+  - Map `omp` (`anthropic:claude_api`, `anthropic:anthropic_api`,
+    `openai:openai_api`) and `pi/anthropic/...` directly; reject unknown `omp`
+    segments with exit 2.
+  - Map `cursor` sub-pools to real pool ids (`cursor:auto`, `cursor:grok_bot`,
+    `cursor:third_party`, conservative `cursor:total` for bare `cursor`) and
+    support `cline`, `pi/xai-oauth/...`, `pi/google/...`, and `venice`.
+  - Restrict `<provider>-<account>` hyphen stripping to multi-account
+    providers so unknown routes (`pi/pi-ollama/...`, `pi/claude-proxy/...`,
+    `claude-custom`, `openai-bogus`) exit 2.
+  - Assert `--distinct` across coupled `gating_pool_ids` (`cursor:total`
+    ceiling, `omp` Anthropic `anthropic:subscription` rate gate) and identical
+    duplicate routes.
+  - Validate `[seats]` routes resolve in `aiuse doctor`, add `-c`/`--config`
+    and structured `--json` errors on `load_config` failures, and include
+    `pool-of` in CLI help and shell completions.
+
 ## [5.9.0] - 2026-12-02
 
 ### Added
 
-- `aiuse pool-of ROUTE...` ([#69](https://github.com/djbclark/aiuse/issues/69)):
+- `aiuse pool-of ROUTE...` ([#69](https://github.com/djbclark/aiuse/issues/69),
+  [#70](https://github.com/djbclark/aiuse/pull/70)):
   the pool id a harness route spends, e.g. `pi/clinepass-work/...` is
   `clinepass:default` and `claude/claude-opus-5-5` is `anthropic:subscription`.
-  `--distinct` exits 1 when two routes share a nominal pool or a coupled
-  gating pool (`cursor:total` ceiling, `anthropic:subscription` rate gate on
-  `omp` Anthropic routes, Gemini frontier folded to `google:gemini`); any
-  route or config it cannot resolve exits 2, so an unresolvable seat is a
-  finding rather than silence. An optional `[seats]` config table names roles
-  (`--seat thought-thread`, validated by `aiuse doctor`). Static and offline;
-  see [`docs/seat-pools.md`](docs/seat-pools.md) for the route grammar and what
-  it does not cover.
+  `--distinct` exits 1 when two routes share a pool; any route or config it
+  cannot resolve exits 2, so an unresolvable seat is a finding rather than
+  silence. An optional `[seats]` config table names roles (`--seat
+thought-thread`). Static and offline; see [`docs/seat-pools.md`](docs/seat-pools.md)
+  for the route grammar and what it does not cover.
 
 ## [5.8.0] - 2026-12-02
 
@@ -890,6 +911,7 @@ monthly_spend_limit = 100`). Anchors the spend meter in the `MONTH` column
   hydration expires, and `watch` survives a `brew upgrade`.
 
 [5.1.3]: https://github.com/djbclark/aiuse/compare/v5.1.2...v5.1.3
+[5.9.1]: https://github.com/djbclark/aiuse/compare/v5.9.0...v5.9.1
 [5.9.0]: https://github.com/djbclark/aiuse/compare/v5.8.0...v5.9.0
 [5.8.0]: https://github.com/djbclark/aiuse/compare/v5.7.0...v5.8.0
 [5.7.0]: https://github.com/djbclark/aiuse/compare/v5.6.2...v5.7.0
