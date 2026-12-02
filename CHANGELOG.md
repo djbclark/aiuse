@@ -10,6 +10,42 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
+## [5.8.0] - 2026-12-02
+
+### Fixed
+
+- A spent prepaid balance no longer makes an account read exhausted. The Codex
+  account showed `usable_now: false`, `binding_window: "OpenAI API credits"` and
+  `available_at: null` whenever its OpenAI API credits were at zero, even with
+  the weekly subscription window at 7% used (a snapshot at 2026-11-29T23:32Z).
+  `accounts[]` now judge an account that has subscription windows by those
+  windows; the credits stay their own pool (`openai:openai_api`) in
+  `--available`, and an account with only prepaid windows is judged by them.
+  This is the "exhausted with no reset time" row that read as a broken pool
+  next to the pool view's `near_empty` with a published reset.
+- Venice is a prepaid provider: its balance row reads "Venice prepaid balance"
+  with a prepaid billing kind, not "Venice quota 1" with an unknown one
+  ([`docs/venice-quota.md`](docs/venice-quota.md)).
+
+### Added
+
+- `unavailable[].recovery` (schema **1.9**): what a null `available_at` means.
+  `reset` (a time is named), `top_up` (every undated depleted window is a
+  prepaid balance: it never resets by itself, only adding funds restores it, and
+  `--live` changes nothing), `operator` (a blocked pool) or `unknown` (no reset
+  and no prepaid basis: re-collect). Before, a spent prepaid balance and an
+  unknown reset both read `available_at: null`.
+
+### Investigated
+
+- [#68](https://github.com/djbclark/aiuse/issues/68) (a fresh `--available`
+  reading claimed codex exhausted while it served requests): the reading was
+  true when taken. The new weekly window's anchor
+  (2026-12-06T22:02:39Z minus 7 days) is the moment a limit-reset credit was
+  applied, after the 22:00:28Z/22:02:24Z snapshots that read 100% used; the
+  22:12Z snapshot reads 2%. No collector change. See
+  [`docs/handoffs/`](docs/handoffs/) for the evidence.
+
 ## [5.7.0] - 2026-12-01
 
 ### Added

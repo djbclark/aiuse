@@ -50,3 +50,12 @@ unrelated Clerk-cookie Venice issues) and filed
 No aiuse bug: the row faithfully relays CodexBar's branch output. Venice is in
 `[disabled_services]` (operator, 2026-10-08), so the row only appears on the
 operator sweep (`watch a` / `--all-providers`).
+
+## 2026-12-02 follow-up: label and recovery
+
+The row read "Venice quota 1" with an unknown billing kind and `available_at:
+null`, which looked like a broken pool. Venice is now in the collector's
+prepaid hints, so the row reads "Venice prepaid balance" (prepaid billing
+kind), and `--available --json` marks it `recovery: "top_up"`: the balance never
+resets by itself, only adding funds (or clearing the buffer) restores it, and
+`--live` will not change the reading. The numbers are unchanged.

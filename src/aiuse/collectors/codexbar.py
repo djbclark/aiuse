@@ -66,6 +66,9 @@ PREPAID_HINTS = {
     "groqcloud",
     "together",
     "fireworks",
+    # An API USD balance (GET /billing/balance): blocked below Venice's spend buffer,
+    # never reset by a clock (docs/venice-quota.md).
+    "venice",
     # A monthly grant that expires instead of resetting: no recurring clock.
     "googledeveloper",
 }

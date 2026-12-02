@@ -22,7 +22,13 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Iterable, Mapping
 
 from aiuse.analysis.ceilings import window_is_ceiling
-from aiuse.analysis.floors import FLOOR_BASES, finite_number, has_pool_family_rule, resolve_floor
+from aiuse.analysis.floors import (
+    FLOOR_BASES,
+    PREPAID_POOL_FAMILIES,
+    finite_number,
+    has_pool_family_rule,
+    resolve_floor,
+)
 from aiuse.analysis.pace import (
     cursor_breakdown_window,
     format_pace,
@@ -54,7 +60,7 @@ from aiuse.models import (
 )
 from aiuse.timefmt import format_as_of, format_clock, format_lead
 
-SCHEMA_VERSION = "1.8"
+SCHEMA_VERSION = "1.9"
 
 # state thresholds on remaining_percent
 EXHAUSTED_BELOW = 1.0  # remaining <= 1 -> exhausted
@@ -113,9 +119,9 @@ SEMANTICS: dict[str, Any] = {
     "remaining_percent": "share still available; decide from this",
     "headroom_percent": "window: alias of remaining_percent; routing entry: least applicable headroom, with Fable's cap scaled to shared-weekly units",
     "state": "exhausted (<=1% left) | tight (<15% left) | ok | unknown (no data); never compute it yourself",
-    "usable_now": "false if any applicable window is exhausted or has under 5% left (near empty: work cannot finish on it; available_at is then the latest reset among the depleted windows) or no shared quota has data; Claude model caps restrict that model only, but shared limits restrict every Claude model",
+    "usable_now": "false if any applicable window is exhausted or has under 5% left (near empty: work cannot finish on it; available_at is then the latest reset among the depleted windows) or no shared quota has data; Claude model caps restrict that model only, but shared limits restrict every Claude model. On an ACCOUNT, a spent prepaid balance (pool_family openai_api, codex's 'OpenAI API credits') does not count while the account has any other window: it is its own routing pool, and it must not make the account read exhausted while the subscription serves (schema 1.9)",
     "binding_window": "label of the window with the least remaining_percent — the one that stops you first",
-    "available_at": "when the whole pool is usable again: the LATEST resets_at among its depleted windows (exhausted, or under 5% left), because every one must reset first (before schema 1.8 this was the earliest, which named a reset after which the pool was still out); null when nothing is depleted, or when any depleted window has no reset time (the return time is then unknown, so no other window's reset is named; binding_window on an unavailable item is that window); for omp, the later of the shared Claude window's reset (rate_gated_by) and its own depleted windows",
+    "available_at": "when the whole pool is usable again: the LATEST resets_at among its depleted windows (exhausted, or under 5% left), because every one must reset first (before schema 1.8 this was the earliest, which named a reset after which the pool was still out); null when nothing is depleted, or when any depleted window has no reset time (the return time is then unknown, so no other window's reset is named; binding_window on an unavailable item is that window; on an unavailable item `recovery` says whether null means a prepaid balance that never resets by itself (top_up) or a reset time nobody knows (unknown)); for omp, the later of the shared Claude window's reset (rate_gated_by) and its own depleted windows",
     "pool_family": "routing family, not necessarily independent quota: antigravity gemini (every Gemini model that has no window of its own), gemini_argon (Gemini 4 Argon, only on plans that report an Argon-own weekly window; schema 1.5) and claude_gpt are independent; Claude default is shared quota and fable is a model sublimit within it",
     "model_pool_family": "antigravity model id -> pool_family, for dispatchers (aiuse.quota_refusals.pool_family_for_acp_model; schema 1.5, derived from the reported windows since 1.8): claude-* / gpt-* -> claude_gpt; gemini-4-argon* -> gemini_argon only when the account reports an Argon-own window (Google AI Pro did: 'Gemini 4 Argon weekly'); every other gemini-* -> gemini, and so is Argon on an account with no Argon window (Google AI Ultra: Carbon, Neon, Hydrogen and Argon share the one Gemini pool). Read the families an account actually has from its routing entries' pool_family. Without an account's families the function returns the nominal gemini_argon. A recorded Argon refusal or ACP turn is folded into gemini only on positive evidence the account has no Argon window (3+ consecutive readings over 6+ hours, none with one; a hidden or unreadable window is never evidence), judged per account",
     "quota_scope": "shared or model_sublimit; a model_sublimit is not additional quota and cannot exhaust the whole account",
@@ -134,7 +140,8 @@ SEMANTICS: dict[str, Any] = {
     "agent_notes": "exhaustion overrides reported by agents (source: agent-reported); expire at their reset time, after which a live collector reading wins; also auto-persisted from recent acp-run logs that show Individual quota / QUOTA_EXHAUSTED with a multi-day reset",
     "measurement_frozen": "used_percent identical across recent snapshots for longer than analysis.frozen_quota_seconds (default 45m) AND an acp-run turn spent that provider/pool_family during the flat span; idle flats stay routable; usable_now is false so --available will not route on a spent-but-stuck reading",
     "client_limits": "per-client rate limits the quota windows cannot show, read passively (e.g. agy CLI 429s from its own logs; Paseo agent 429s from the daemon's per-agent error files, short cooldown, never an exhaustion); state limited means that client is failing now while another client (agy ACP) may still work; usable_now stays quota-based",
-    "unavailable": "--available only: one item per routing entry that is NOT usable_now and is neither operator-excluded (those are dropped here; `excluded` holds only usable pools, so an excluded pool that is also unusable is listed in neither array) nor a hidden ceiling (total) row; the pools missing from 'available' because they are empty or blocked, so a consumer can tell 'empty until Monday' from 'not reported'. Item {provider, account, pool_family, pool_id (when the entry has one), reason, binding_window (here: the depleted window that resets LAST, not the least-headroom window that binding_window means on available[] entries and accounts[]), available_at, headroom_percent, then state / refusal_kind / operator_action_required on a blocked pool (an operator action, not a re-collect, clears it), floor_percent, floor_basis, headroom_above_floor_percent, plus refreshable_at / refresh_blocked_by_gate / gate_remaining_seconds when the reading is stale and gated, and rate_gated_by when set}; soonest available_at first, nulls last. Additive, schema 1.8; [] when every pool is usable. Never route to an item before its available_at (null: unknown, re-collect with --live, except a blocked pool with operator_action_required, which only the operator clears)",
+    "unavailable": "--available only: one item per routing entry that is NOT usable_now and is neither operator-excluded (those are dropped here; `excluded` holds only usable pools, so an excluded pool that is also unusable is listed in neither array) nor a hidden ceiling (total) row; the pools missing from 'available' because they are empty or blocked, so a consumer can tell 'empty until Monday' from 'not reported'. Item {provider, account, pool_family, pool_id (when the entry has one), reason, binding_window (here: the depleted window that resets LAST, not the least-headroom window that binding_window means on available[] entries and accounts[]), available_at, headroom_percent, then state / refusal_kind / operator_action_required on a blocked pool (an operator action, not a re-collect, clears it), floor_percent, floor_basis, headroom_above_floor_percent, plus refreshable_at / refresh_blocked_by_gate / gate_remaining_seconds when the reading is stale and gated, and rate_gated_by when set}; soonest available_at first, nulls last. Additive, schema 1.8; [] when every pool is usable. Never route to an item before its available_at (null: read `recovery`: top_up = prepaid balance that never resets by itself, only adding funds restores it; unknown = re-collect with --live; operator = a blocked pool with operator_action_required, which only the operator clears)",
+    "recovery": "on an unavailable item (schema 1.9): what a null available_at means. reset (available_at names the time) | top_up (every undated depleted window is a prepaid balance, pool_family openai_api or a prepaid_balance/payg_api account such as Venice: it never resets by itself, only adding funds restores it, and re-collecting changes nothing) | operator (a blocked pool only the operator clears) | unknown (no reset time and no prepaid basis: re-collect with --live)",
     "unavailable_reason": "unavailable item reason, the first that holds: rate_gated (omp while the shared Claude window is exhausted, rate_gated_by names it; or an API key blocked until a known time) | exhausted (a window with <= 1% left, or marked exhausted or blocked, including a spent Cursor monthly ceiling) | near_empty (a window under 5% left, none exhausted: work cannot finish on it) | no_reading (no usable measurement: every window unknown, or the reading is frozen); the item's available_at is when the whole pool is usable again",
     "floor_percent": "advisory headroom floor for a consumer, on every --available entry (available and unavailable), schema 1.8: clamp(reserve_usd / plan_monthly_price * 100, min_percent, max_percent) rounded to 1 decimal, plan_monthly_price from the account's [plans.<provider>] monthly_price; defaults reserve_usd 10.0, min 2.0, max 20.0 (a $199.99 plan gives 5.0, a $20 plan 20.0 via the cap); default_percent (10.0) when no positive numeric plan price is known (none, 0 or non-numeric) or the pool is prepaid (openai_api: the plan price does not price a dollar balance; override with [floors.pool_families.<family>]). headroom_percent, usable_now and the 5% near-empty rule are unchanged: a pool below its floor is still usable_now",
     "floor_basis": "where floor_percent came from: reserve_usd (the formula, with the default reserve_usd or a provider's own) | config (a [floors.providers.<provider>] or [floors.pool_families.<family>] percent fixed it) | default (no positive numeric plan price known, or a prepaid pool such as openai_api, so default_percent)",
@@ -279,6 +286,10 @@ def window_depleted(window: Mapping[str, Any]) -> bool:
         return True
     rem = window_remaining(window)
     return rem is not None and rem < NEAR_EMPTY_BELOW
+
+
+def _window_family_key(window: Mapping[str, Any]) -> str:
+    return str(window.get("pool_family") or "").strip().casefold()
 
 
 def window_state(window: Mapping[str, Any]) -> str:
@@ -551,6 +562,15 @@ def enrich_account(
     applicable = [
         w for w in windows if w.get("quota_scope") != "model_sublimit" and w.get("pool_family") != "on_demand"
     ]
+    # A prepaid balance (codex's "OpenAI API credits", pool_family openai_api) is its
+    # own routing pool: a spent balance must not make the account's headline read
+    # exhausted with no reset while the subscription pool serves (2026-12-02: the
+    # codex account showed usable_now false, "OpenAI API credits", available_at null
+    # with the weekly window at 7% used). Judge the account by its non-prepaid
+    # windows when it has any; a prepaid-only account is judged by its balance.
+    subscription = [w for w in applicable if _window_family_key(w) not in PREPAID_POOL_FAMILIES]
+    if subscription:
+        applicable = subscription
     states = [str(w.get("state")) for w in applicable]
     blocked_note = next(
         (n for n in (notes or []) if _is_blocked_note(n) and _note_matches_account(n, provider, account)),
@@ -1364,6 +1384,8 @@ def _unavailable_detail(
     key_pool: Any,
     is_blocked: bool,
     binding_label: str | None,
+    available_known: bool = False,
+    prepaid_account: bool = False,
 ) -> dict[str, Any]:
     """Why a pool entry is not usable_now and which window binds, by the usable_now logic.
 
@@ -1374,6 +1396,13 @@ def _unavailable_detail(
     otherwise ``no_reading`` (no measurement to route on, or a frozen one).
     The binding window is the depleted window that resets LAST (the one that
     decides ``available_at``), the gate's window when the gate resets later.
+
+    ``recovery`` says what a null ``available_at`` means, because "no clock" is
+    not one thing: ``reset`` (``available_at`` names the time), ``top_up`` (every
+    undated depleted window is a prepaid balance: it never resets by itself, only
+    adding funds restores it, and re-collecting will not change that),
+    ``operator`` (a blocked pool only the operator clears) or ``unknown`` (no
+    reset time and no prepaid basis: re-collect with ``--live``).
     """
     depleted = [w for w in windows + ceiling if window_depleted(w)]
     dated: list[tuple[datetime, str]] = []
@@ -1406,7 +1435,15 @@ def _unavailable_detail(
         binding_window = str(min(depleted, key=lambda w: window_remaining(w) or 0.0).get("label") or "")
     else:
         binding_window = binding_label
-    return {"reason": reason, "binding_window": binding_window}
+    if is_blocked:
+        recovery = "operator"
+    elif available_known:
+        recovery = "reset"
+    elif undated and all(_window_family_key(w) in PREPAID_POOL_FAMILIES or prepaid_account for w in undated):
+        recovery = "top_up"
+    else:
+        recovery = "unknown"
+    return {"reason": reason, "binding_window": binding_window, "recovery": recovery}
 
 
 def _apply_family_floors(account: dict[str, Any], floors_cfg: Mapping[str, Any] | None) -> None:
@@ -1443,7 +1480,7 @@ def pool_entries(
     """One entry per (account, pool_family) — the unit an orchestrator routes on.
 
     ``details``, when given, receives one dict per returned entry (same order):
-    ``{reason, binding_window}`` from ``_unavailable_detail``, for the entries whose
+    ``{reason, binding_window, recovery}`` from ``_unavailable_detail``, for the entries whose
     ``usable_now`` is false (see ``unavailable_pools``).
     """
     now = now or utcnow()
@@ -1587,6 +1624,8 @@ def pool_entries(
                         key_pool=key_pool,
                         is_blocked=is_blocked,
                         binding_label=str(binding.get("label") or "") if binding else None,
+                        available_known=pool_available is not None,
+                        prepaid_account=str(account.get("billing_kind") or "") in ("prepaid_balance", "payg_api"),
                     )
                     if not usable
                     else {}
@@ -2063,6 +2102,7 @@ def unavailable_pools(
                 "reason": detail["reason"],
                 "binding_window": detail["binding_window"],
                 "available_at": entry.get("available_at"),
+                "recovery": detail["recovery"],
                 "headroom_percent": entry.get("headroom_percent"),
                 "floor_percent": entry.get("floor_percent"),
                 "floor_basis": entry.get("floor_basis"),

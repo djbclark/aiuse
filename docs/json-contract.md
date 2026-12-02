@@ -85,6 +85,24 @@ pool's limit too, and `stale_pools` (additive, schema 1.5) names the usable
 entries that are not: do not route on a stale usable entry without
 re-collecting.
 
+## What's new in schema 1.9
+
+Schema 1.9 is additive in shape; one account-level value changes meaning because it
+was misleading.
+
+- **`unavailable[].recovery`** separates "never resets by itself" (a spent prepaid
+  balance: Venice, the Codex CLI's OpenAI API credits) from "reset time unknown".
+  Both used to read `available_at: null`, which the contract called unknown, so a
+  spent prepaid balance looked like a broken reading.
+- **A spent prepaid balance no longer decides the account headline.** On
+  `accounts[]`, `usable_now`, `binding_window` and `available_at` of an account that
+  has subscription windows ignore a `pool_family` `openai_api` window (codex's
+  "OpenAI API credits"): it is its own routing pool (`openai:openai_api`, reported
+  in `--available`), and with it spent the codex account read
+  `usable_now: false`, `binding_window: "OpenAI API credits"`, `available_at: null`
+  while the subscription pool served. An account with only prepaid windows is
+  judged by them.
+
 ## What's new in schema 1.8 (unreleased)
 
 Schema 1.8 is additive in shape; two values change meaning because they were
@@ -702,7 +720,7 @@ Default `aiuse --json` stdout:
 
 ```json
 {
-  "schema_version": "1.8",
+  "schema_version": "1.9",
   "aiuse_version": "5.1.3",   // 1.7: the build that COLLECTED this data (null/absent = unknown)
   "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
   "contract_command": "aiuse schema",
@@ -770,7 +788,7 @@ operator script reads it). Enriched fields (`state`, `usable_now`,
 
 ```json
 {
-  "schema_version": "1.8",
+  "schema_version": "1.9",
   "aiuse_version": "5.1.3",
   "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
   "contract_command": "aiuse schema",
@@ -874,7 +892,7 @@ sorted by headroom (most left first), each with `models_hint` and the local
 
 ```json
 {
-  "schema_version": "1.8",
+  "schema_version": "1.9",
   "aiuse_version": "5.1.3",   // the build that COLLECTED the readings (a cache keeps its collector's); null for an old cache
   "generated_at": "2026-10-03T23:05:00+00:00",
   "source": "cache",
@@ -951,7 +969,13 @@ last. `available`, `excluded`, `fresh` and `stale_pools` are unchanged.
   with the least left; for `no_reading`, the least-left window, if any.
 - `available_at` (string | null): ISO time the whole pool is usable again, the
   latest reset among its depleted windows ("What's new in schema 1.8"); null when
-  any depleted window has no reset time (the return time is unknown).
+  any depleted window has no reset time (read `recovery` for what that means).
+- `recovery` (string, schema 1.9): what a null `available_at` means, a closed set:
+  `reset` (`available_at` names the time), `top_up` (every undated depleted window
+  is a prepaid balance, `pool_family` `openai_api` or a prepaid account such as
+  Venice: it never resets by itself, only adding funds restores it, and `--live`
+  changes nothing), `operator` (a blocked pool only the operator clears) or
+  `unknown` (no reset time and no prepaid basis: re-collect with `--live`).
 - `headroom_percent` (number | null): smallest remaining percent across the
   entry's applicable windows (Fable's cap scaled to shared-weekly units); null
   when no window has a reading.
