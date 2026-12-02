@@ -369,7 +369,7 @@
 # the harness route it runs on, so a script can assert two roles never share a
 # pool (exit 1 on a shared pool, 2 on an unresolvable route). docs/seat-pools.md
 # [seats]
-# thought-thread = "pi/clinepass-t-e/cline-pass/some-model"
+# thought-thread = "pi/clinepass-work/cline-pass/some-model"
 # keeper = "claude/claude-opus-5-5"
 
 # ── Per-service headroom floors (schema 1.8, advisory) ───────────────────────

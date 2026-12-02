@@ -49,6 +49,7 @@ _aiuse() {
     'suggest:single best burn pool next'
     'serve:loopback HTTP API for agents'
     'watch:full-screen quota board (q/esc quit)'
+    'pool-of:map a harness route or [seats] role to its pool id'
   )
   _arguments -s -S $opts
 }
