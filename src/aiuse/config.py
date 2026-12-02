@@ -492,6 +492,7 @@ KNOWN_TOP_LEVEL_KEYS = frozenset(
         "operator_gated",
         "usage_sources",
         "floors",
+        "seats",
     }
 )
 KNOWN_FLOORS_KEYS = frozenset(
@@ -1544,6 +1545,15 @@ def validate_config(config: dict[str, Any] | None) -> list[str]:
                 issues.append(f"error: hidden_pools key {key!r} needs a provider")
             if not (value is True or (isinstance(value, str) and value.strip())):
                 issues.append(f"error: hidden_pools.{key} needs a reason string or true")
+
+    seats = cfg.get("seats")
+    if seats is not None and not isinstance(seats, dict):
+        issues.append("error: seats must be a 'name' -> route mapping")
+    elif isinstance(seats, dict):
+        for key, value in seats.items():
+            route = value.get("route") if isinstance(value, dict) else value
+            if not (isinstance(route, str) and route.strip()):
+                issues.append(f"error: seats.{key} needs a route string (e.g. 'claude/claude-opus-5-5')")
 
     disabled_services = cfg.get("disabled_services")
     if disabled_services is not None and not isinstance(disabled_services, dict):

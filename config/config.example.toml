@@ -365,6 +365,13 @@
 # [macos]
 # codesign_identity = "aiuse-local-codesign"
 
+# Named long-lived seats for `aiuse pool-of --seat NAME [--distinct]`: a role and
+# the harness route it runs on, so a script can assert two roles never share a
+# pool (exit 1 on a shared pool, 2 on an unresolvable route). docs/seat-pools.md
+# [seats]
+# thought-thread = "pi/clinepass-t-e/cline-pass/some-model"
+# keeper = "claude/claude-opus-5-5"
+
 # ── Per-service headroom floors (schema 1.8, advisory) ───────────────────────
 # A floor is how much headroom a CONSUMER (an orchestrator, an agent
 # dispatcher) should leave unspent on a pool. aiuse only reports it: every entry
