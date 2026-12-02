@@ -18,7 +18,7 @@ _aiuse_completions() {
     --providers --include --exclude --show-included --show-excluded
     --min-remaining --max-days --save --traditional-summary
     -i --interval --once --all-providers
-    doctor status prompt suggest serve watch
+    doctor status prompt suggest serve watch pool-of
   "
 
   case "${prev}" in

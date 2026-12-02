@@ -1550,10 +1550,22 @@ def validate_config(config: dict[str, Any] | None) -> list[str]:
     if seats is not None and not isinstance(seats, dict):
         issues.append("error: seats must be a 'name' -> route mapping")
     elif isinstance(seats, dict):
+        from aiuse.seat_pool import resolve_route
+
         for key, value in seats.items():
-            route = value.get("route") if isinstance(value, dict) else value
+            if isinstance(value, dict):
+                for ek in value:
+                    if ek != "route":
+                        issues.append(f"warning: unknown seats.{key} key {ek!r}")
+                route = value.get("route")
+            else:
+                route = value
             if not (isinstance(route, str) and route.strip()):
                 issues.append(f"error: seats.{key} needs a route string (e.g. 'claude/claude-opus-5-5')")
+            else:
+                res = resolve_route(route)
+                if not res.resolved:
+                    issues.append(f"error: seats.{key} route {route!r} cannot be resolved ({res.reason})")
 
     disabled_services = cfg.get("disabled_services")
     if disabled_services is not None and not isinstance(disabled_services, dict):

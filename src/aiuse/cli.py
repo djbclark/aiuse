@@ -90,6 +90,7 @@ config & setup:
   aiuse attribute             quota burned beside the tokens each client spent (--since 24h,
                            --provider ID, --intervals, --json)
   aiuse usage-sources         which quota and ACP context sources are active for each vendor
+  aiuse pool-of ROUTE...      map a harness route or [seats] role to its pool id (--distinct, --seat, --json)
   aiuse schema                print the machine-readable JSON contract (markdown) for AI agents
   aiuse -t / --timeout SEC    force subprocess timeout for all tools this run
                            (default {DEFAULT_SUBPROCESS_TIMEOUT:g}s; also [timeouts] in config.toml)

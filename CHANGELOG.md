@@ -15,13 +15,16 @@ Releases before 3.9.0 are in the
 ### Added
 
 - `aiuse pool-of ROUTE...` ([#69](https://github.com/djbclark/aiuse/issues/69)):
-  the pool id a harness route spends, e.g. `pi/clinepass-t-e/...` is
+  the pool id a harness route spends, e.g. `pi/clinepass-work/...` is
   `clinepass:default` and `claude/claude-opus-5-5` is `anthropic:subscription`.
-  `--distinct` exits 1 when two routes share a pool; any route it cannot
-  resolve exits 2, so an unresolvable seat is a finding rather than silence.
-  An optional `[seats]` config table names roles (`--seat thought-thread`).
-  Static and offline; see [`docs/seat-pools.md`](docs/seat-pools.md) for the
-  route grammar and what it does not cover.
+  `--distinct` exits 1 when two routes share a nominal pool or a coupled
+  gating pool (`cursor:total` ceiling, `anthropic:subscription` rate gate on
+  `omp` Anthropic routes, Gemini frontier folded to `google:gemini`); any
+  route or config it cannot resolve exits 2, so an unresolvable seat is a
+  finding rather than silence. An optional `[seats]` config table names roles
+  (`--seat thought-thread`, validated by `aiuse doctor`). Static and offline;
+  see [`docs/seat-pools.md`](docs/seat-pools.md) for the route grammar and what
+  it does not cover.
 
 ## [5.8.0] - 2026-12-02
 
@@ -887,6 +890,8 @@ monthly_spend_limit = 100`). Anchors the spend meter in the `MONTH` column
   hydration expires, and `watch` survives a `brew upgrade`.
 
 [5.1.3]: https://github.com/djbclark/aiuse/compare/v5.1.2...v5.1.3
+[5.9.0]: https://github.com/djbclark/aiuse/compare/v5.8.0...v5.9.0
+[5.8.0]: https://github.com/djbclark/aiuse/compare/v5.7.0...v5.8.0
 [5.7.0]: https://github.com/djbclark/aiuse/compare/v5.6.2...v5.7.0
 [5.6.2]: https://github.com/djbclark/aiuse/compare/v5.6.1...v5.6.2
 [5.6.1]: https://github.com/djbclark/aiuse/compare/v5.6.0...v5.6.1

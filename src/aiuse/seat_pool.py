@@ -2,20 +2,21 @@
 
 Two long-lived agent seats must never share a pool: pool exhaustion takes both
 down at once. aiuse already models pools; this module is the missing join from
-a harness *route* (``pi/clinepass-t-e/cline-pass/...``, ``claude/claude-opus-5-5``)
+a harness *route* (``pi/clinepass-work/cline-pass/...``, ``claude/claude-opus-5-5``)
 to the pool id aiuse reports (``clinepass:default``, ``anthropic:subscription``),
 so a script can assert the invariant instead of a human checking by eye.
 
 Static and offline by design: no collector runs, no credential is read. The
 answer is the pool a route *nominally* draws, from the same provider tables the
 rest of aiuse uses. It says nothing about headroom (use ``--available`` for
-that) and nothing about whether two *different* pool ids are secretly
-correlated (omp's Claude API credits are rate-gated by the shared Claude
-window: see ``rate_gated_by`` in ``docs/json-contract.md``).
+that). ``--distinct`` compares each route's ``gating_pool_ids`` (its nominal
+pool plus known hard-coupled ceilings or rate gates such as ``cursor:total`` and
+``anthropic:subscription`` for omp Anthropic routes).
 
 Exit codes: 0 every target resolved (and, with ``--distinct``, no two share a
 pool); 1 ``--distinct`` and two targets share a pool; 2 a target could not be
-resolved, or a usage error. An unresolvable target is a finding, never silence.
+resolved, config could not be loaded, or a usage error. An unresolvable target
+is a finding, never silence.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from aiuse.analysis.pace import collapse_gemini_family
@@ -50,17 +51,49 @@ _HARNESS_PROVIDER: dict[str, str] = {
     "zcode": "zai",
     "codewhale": "deepseek",
     "qwen": "qwencloud",
+    "cline": "clinepass",
     "agy": "antigravity",
     "antigravity": "antigravity",
     "gemini": "antigravity",
 }
 
 # Harnesses that front several providers: the route's second segment names the
-# provider (or a provider-plus-account suffix such as ``clinepass-t-e``).
-_MULTI_PROVIDER_HARNESSES = frozenset({"pi", "omp", "opencode", "hermes", "acp"})
+# provider (or a provider-plus-account suffix such as ``clinepass-work``).
+_MULTI_PROVIDER_HARNESSES = frozenset({"pi", "opencode", "hermes", "acp"})
+
+# Harnesses / aliases that resolve to omp's API routes (Claude grant, Anthropic API key, OpenAI API key).
+_OMP_HARNESSES = frozenset({"omp", "claude-api", "claudeplatform", "claude-platform", "anthropic-api"})
 
 # Route-segment spellings that are not provider ids in the shared alias table.
-_SEGMENT_ALIASES: dict[str, str] = {"go": "opencode-go", "zen": "opencode-zen", "cline-pass": "clinepass"}
+_SEGMENT_ALIASES: dict[str, str] = {
+    "go": "opencode-go",
+    "zen": "opencode-zen",
+    "cline-pass": "clinepass",
+    "anthropic": "omp",
+    "xai-oauth": "grok",
+    "google": "antigravity",
+}
+
+# Providers that allow ``<provider>-<account>`` route segments (e.g. ``clinepass-work``,
+# ``opencode-go-work``). Arbitrary suffixes on other providers (``pi-ollama``,
+# ``claude-proxy``, ``openai-bogus``) stay unresolved rather than falsely matching.
+_ACCOUNT_SUFFIX_PROVIDERS = frozenset(
+    {
+        "clinepass",
+        "opencode-go",
+        "opencode-zen",
+        "zai",
+        "deepseek",
+        "openrouter",
+        "venice",
+        "rfab",
+        "qwencloud",
+        "alibaba",
+        "grok",
+    }
+)
+
+_EXTRA_KNOWN_PROVIDERS = frozenset({"venice"})
 
 
 @dataclass(frozen=True)
@@ -71,23 +104,91 @@ class Resolution:
     provider: str | None = None
     pool_family: str | None = None
     pool_id: str | None = None
+    gating_pool_ids: list[str] = field(default_factory=list)
     reason: str | None = None
 
 
 def _known_providers() -> frozenset[str]:
-    return frozenset(PROVIDER_VENDORS) | frozenset(PROVIDER_DISPLAY_NAMES) | frozenset(PROVIDER_CLI_BINARIES)
+    return (
+        frozenset(PROVIDER_VENDORS)
+        | frozenset(PROVIDER_DISPLAY_NAMES)
+        | frozenset(PROVIDER_CLI_BINARIES)
+        | _EXTRA_KNOWN_PROVIDERS
+    )
 
 
-def _provider_from_segment(segment: str) -> str | None:
-    """``clinepass-t-e`` -> ``clinepass``: longest hyphen-boundary prefix that is a known provider."""
+def _provider_from_segment(segment: str, *, in_multi_harness: bool = False) -> str | None:
+    """Resolve a provider segment, allowing account suffixes only on multi-account providers."""
     known = _known_providers()
-    parts = segment.strip().lower().split("-")
-    for end in range(len(parts), 0, -1):
+    clean = segment.strip().lower()
+    if not clean:
+        return None
+    if in_multi_harness and clean == "pi":
+        return None
+    canon = canonical_provider(_SEGMENT_ALIASES.get(clean, clean))
+    if canon in known:
+        return canon
+
+    parts = clean.split("-")
+    for end in range(len(parts) - 1, 0, -1):
         candidate = "-".join(parts[:end])
+        if in_multi_harness and candidate == "pi":
+            continue
+        if not "-".join(parts[end:]).strip():
+            continue
         canon = canonical_provider(_SEGMENT_ALIASES.get(candidate, candidate))
-        if canon in known:
+        if canon in _ACCOUNT_SUFFIX_PROVIDERS:
             return canon
     return None
+
+
+def _resolve_omp_family(segment: str | None, *, from_harness: str | None = None) -> str | None:
+    """Map an omp sub-route to its pool_family (``claude``, ``anthropic_api``, ``openai_api``)."""
+    if from_harness == "anthropic-api":
+        if (
+            segment is None
+            or segment in ("claude", "anthropic", "anthropic_api", "anthropic-api")
+            or segment.startswith("claude-")
+        ):
+            return "anthropic_api"
+        return None
+    if segment is None:
+        return "claude"
+    if segment in ("anthropic_api", "anthropic-api"):
+        return "anthropic_api"
+    if segment in ("openai", "openai-api", "openai_api") or segment.startswith("openai-"):
+        return "openai_api"
+    if segment in ("claude", "anthropic", "claude-api") or segment.startswith("claude-"):
+        return "claude"
+    return None
+
+
+def _resolve_cursor_family(rest: list[str], *, from_multi_harness: bool) -> tuple[str | None, str | None]:
+    """Return ``(pool_family, error_reason)`` for a Cursor route."""
+    if not rest:
+        if from_multi_harness:
+            return None, "cursor under multi-provider harness needs a model segment"
+        return "total", None
+    sub = rest[-1].strip().lower()
+    if sub in ("auto", "default", "composer") or sub.startswith("composer-"):
+        return "auto", None
+    if sub in ("grok_bot", "grok-bot") or sub.startswith(("grok-bot", "grok_bot")):
+        return "grok_bot", None
+    if sub == "total":
+        return "total", None
+    return "third_party", None
+
+
+def _gating_pool_ids(provider: str, family: str | None, pool_id: str, rest: list[str]) -> list[str]:
+    """Return ``pool_id`` plus any hard-coupled ceiling or rate-gate pools."""
+    gating = [pool_id]
+    if provider == "cursor" and family in ("auto", "third_party"):
+        gating.append("cursor:total")
+    elif provider == "omp" and family in ("claude", "anthropic_api"):
+        gating.append("anthropic:subscription")
+    elif provider == "claude" and any("fable" in seg.casefold() for seg in rest):
+        gating.append("anthropic:fable")
+    return list(dict.fromkeys(gating))
 
 
 def resolve_route(route: str, *, name: str | None = None) -> Resolution:
@@ -99,19 +200,27 @@ def resolve_route(route: str, *, name: str | None = None) -> Resolution:
         return Resolution(label, route, False, reason="empty route")
     harness = segments[0].strip().lower()
     rest = segments[1:]
+    in_multi_harness = False
+    omp_source: str | None = None
 
-    if harness in _HARNESS_PROVIDER:
+    if harness in _OMP_HARNESSES:
+        provider = "omp"
+        omp_source = harness
+    elif harness in _HARNESS_PROVIDER:
         provider = _HARNESS_PROVIDER[harness]
     elif harness in _MULTI_PROVIDER_HARNESSES:
+        in_multi_harness = True
         if not rest:
             return Resolution(
                 label, route, False, reason=f"harness {harness!r} fronts several providers; route names none"
             )
-        found = _provider_from_segment(rest[0])
+        found = _provider_from_segment(rest[0], in_multi_harness=True)
         if found is None:
             return Resolution(
                 label, route, False, reason=f"unknown provider segment {rest[0]!r} after harness {harness!r}"
             )
+        if found == "omp":
+            omp_source = rest[0].strip().lower()
         provider = found
         rest = rest[1:]
     else:
@@ -139,8 +248,32 @@ def resolve_route(route: str, *, name: str | None = None) -> Resolution:
                 provider=provider,
                 reason="antigravity needs a claude-*/gpt-*/gemini-* model to pick its pool",
             )
+    elif provider == "omp":
+        sub = rest[0].strip().lower() if rest else None
+        family = _resolve_omp_family(sub, from_harness=omp_source)
+        if family is None:
+            return Resolution(
+                label,
+                route,
+                False,
+                provider=provider,
+                reason=f"unknown omp route segment {rest[0]!r}",
+            )
+    elif provider == "cursor":
+        family, cursor_err = _resolve_cursor_family(rest, from_multi_harness=in_multi_harness)
+        if cursor_err is not None:
+            return Resolution(label, route, False, provider=provider, reason=cursor_err)
+
+    pool_id = provider_pool_id(provider, family)
+    gating = _gating_pool_ids(provider, family, pool_id, rest)
     return Resolution(
-        label, route, True, provider=provider, pool_family=family, pool_id=provider_pool_id(provider, family)
+        label,
+        route,
+        True,
+        provider=provider,
+        pool_family=family,
+        pool_id=pool_id,
+        gating_pool_ids=gating,
     )
 
 
@@ -157,8 +290,11 @@ def resolve_all(targets: list[tuple[str, str | None]]) -> list[Resolution]:
 def shared_pools(results: list[Resolution]) -> dict[str, list[str]]:
     by_pool: dict[str, list[str]] = {}
     for res in results:
-        if res.resolved and res.pool_id:
-            by_pool.setdefault(res.pool_id, []).append(res.name)
+        if not res.resolved:
+            continue
+        pools = res.gating_pool_ids or ([res.pool_id] if res.pool_id else [])
+        for pool in dict.fromkeys(pools):
+            by_pool.setdefault(pool, []).append(res.name)
     return {pool: names for pool, names in by_pool.items() if len(names) > 1}
 
 
@@ -181,7 +317,7 @@ def run_pool_of(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--distinct", action="store_true", help="exit 1 if two targets resolve to the same pool")
     parser.add_argument("--json", action="store_true", help="machine-readable payload")
-    parser.add_argument("--config", default=None, help="config file (only read for --seat)")
+    parser.add_argument("-c", "--config", default=None, help="config file (only read for --seat)")
     args = parser.parse_args(argv)
 
     targets: list[tuple[str, str | None]] = [(route, route) for route in args.routes]
@@ -191,7 +327,16 @@ def run_pool_of(argv: list[str] | None = None) -> int:
         try:
             config = load_config(args.config)
         except SystemExit as exc:  # missing/ambiguous config: a finding, not a crash
-            print(f"aiuse pool-of: cannot load config: {exc}", file=sys.stderr)
+            err = f"cannot load config: {exc}"
+            print(f"aiuse pool-of: {err}", file=sys.stderr)
+            if args.json:
+                print(
+                    json.dumps(
+                        {"ok": False, "error": err, "results": [], "shared_pools": {}},
+                        indent=1,
+                        sort_keys=True,
+                    )
+                )
             return 2
         targets += [(f"seat:{seat}", _seat_route(config, seat)) for seat in args.seat]
     if not targets:
