@@ -10,6 +10,15 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
+## [5.9.2] - 2026-12-02
+
+### Fixed
+
+- OpenCode Go: when the usage API returns 403 (no active subscription for
+  that key), the expired-plan placeholder now names the usage API and says
+  the plan may have lapsed, instead of always attaching the console-API note
+  ([#73](https://github.com/djbclark/aiuse/pull/73)).
+
 ## [5.9.1] - 2026-12-02
 
 ### Fixed
