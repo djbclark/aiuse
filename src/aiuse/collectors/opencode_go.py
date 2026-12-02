@@ -105,9 +105,8 @@ def _account_for_api_key(label: str, api_key: str, timeout: float) -> AccountUsa
     except CollectorError as exc:
         return _keyed_error(label, str(exc))
     if payload is None:
-        account = _expired_account()
+        account = _expired_account(from_usage_api=True)
         account.account = label
-        account.notes = [*account.notes, _USAGE_NOTE]
         return account
     account = _account_from_usage(payload, account=label)
     if account is None:
@@ -244,7 +243,24 @@ def _account_from_go_status(payload: Any) -> AccountUsage | None:
     )
 
 
-def _expired_account() -> AccountUsage:
+def _expired_account(*, from_usage_api: bool = False) -> AccountUsage:
+    """Placeholder row for a lapsed plan.
+
+    The usage API returns 403 when a key has no active Go subscription; the
+    console ``/go/status`` path has no ``access`` object or 404s. Callers must
+    set ``from_usage_api`` so the notes name the API that was actually queried
+    instead of always attaching the console-API note.
+    """
+    if from_usage_api:
+        notes = [
+            _USAGE_NOTE,
+            "OpenCode Go usage API returned 403; the plan may have lapsed or this key has no active Go subscription.",
+        ]
+    else:
+        notes = [
+            _LIVE_NOTE,
+            "OpenCode Go has no active subscription (expired or not renewed).",
+        ]
     return AccountUsage(
         source="opencode_go",
         provider="opencode-go",
@@ -259,10 +275,7 @@ def _expired_account() -> AccountUsage:
                 raw={"subscription": None, "subscription_id": None, "subscription_plan": None},
             )
         ],
-        notes=[
-            _LIVE_NOTE,
-            "OpenCode Go has no active subscription (expired or not renewed).",
-        ],
+        notes=notes,
         raw={"subscription_active": False},
     )
 

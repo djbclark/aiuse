@@ -121,6 +121,10 @@ def test_rejected_go_key_does_not_drop_the_other_accounts(monkeypatch):
     assert accounts[0].plan == "go"
     assert accounts[1].plan == "expired"
     assert accounts[1].error is None
+    notes = " ".join(accounts[1].notes)
+    assert "Live data fetched from the OpenCode Go usage API." in notes
+    assert "usage API returned 403" in notes
+    assert "console API" not in notes
     assert accounts[2].error == "OpenCode Go API key was rejected"
     assert "oc_test" not in repr(accounts)
 
