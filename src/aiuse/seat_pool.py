@@ -26,6 +26,7 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from aiuse.analysis.pace import collapse_gemini_family
 from aiuse.models import (
     PROVIDER_CLI_BINARIES,
     PROVIDER_DISPLAY_NAMES,
@@ -124,7 +125,12 @@ def resolve_route(route: str, *, name: str | None = None) -> Resolution:
     if provider == "antigravity":
         # Two independent pools (Claude/GPT vs Gemini): only the model picks one.
         model = rest[-1] if rest else None
-        family = nominal_pool_family_for_acp_model("antigravity", model)
+        # Fold a Gemini frontier family (gemini_argon, ...) into the shared
+        # ``gemini`` pool: a model draws its own pool only on plans that report a
+        # per-model window (Pro did; Ultra shares one), and a static route cannot
+        # know the plan. Folding errs toward "shared", the safe side of the
+        # never-share invariant.
+        family = collapse_gemini_family(nominal_pool_family_for_acp_model("antigravity", model), ())
         if family is None:
             return Resolution(
                 label,
@@ -182,7 +188,11 @@ def run_pool_of(argv: list[str] | None = None) -> int:
     if args.seat:
         from aiuse.config import load_config
 
-        config = load_config(args.config)
+        try:
+            config = load_config(args.config)
+        except SystemExit as exc:  # missing/ambiguous config: a finding, not a crash
+            print(f"aiuse pool-of: cannot load config: {exc}", file=sys.stderr)
+            return 2
         targets += [(f"seat:{seat}", _seat_route(config, seat)) for seat in args.seat]
     if not targets:
         parser.error("give at least one ROUTE or --seat NAME")

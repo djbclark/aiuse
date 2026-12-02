@@ -59,6 +59,10 @@ the two collide, or when either is missing from `[seats]` or does not resolve.
   rate-gated by the shared Claude window (`rate_gated_by`,
   [`json-contract.md`](json-contract.md)), so `claude` and `omp` seats fail
   together on a weekly exhaustion even though their ids differ.
+- `--distinct` compares nominal pool ids, so a pass proves the routes' nominal
+  pools differ, not that the account reports them as separate windows. Gemini
+  frontier models (Argon, ...) fold into the shared `google:gemini` pool, since
+  only some plans give them an own window and a route cannot show the plan.
 - Cursor and other providers with sibling pools resolve to the provider's one
   nominal pool, so two cursor routes read as sharing even when they differ by
   sub-pool: conservative for the never-share invariant.

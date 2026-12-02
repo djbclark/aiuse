@@ -24,6 +24,7 @@ from aiuse.seat_pool import resolve_route, shared_pools
         ("opencode/zen/model", "opencode:zen"),
         ("agy/claude-sonnet-5", "google:claude_gpt"),
         ("agy/gemini-3-flash", "google:gemini"),
+        ("agy/gemini-4-argon", "google:gemini"),
         ("clinepass", "clinepass:default"),
     ],
 )
@@ -97,3 +98,8 @@ def test_seats_config_validation():
     assert not [i for i in validate_config({"seats": {"keeper": "claude/x"}}) if i.startswith(("error", "warning"))]
     assert any("seats.keeper" in i for i in validate_config({"seats": {"keeper": ""}}))
     assert any("seats must be" in i for i in validate_config({"seats": ["x"]}))
+
+
+def test_missing_config_for_seat_is_exit_2(tmp_path, capsys):
+    assert main(["pool-of", "--config", str(tmp_path / "nope.toml"), "--seat", "keeper"]) == 2
+    assert "cannot load config" in capsys.readouterr().err
