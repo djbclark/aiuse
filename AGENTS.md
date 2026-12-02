@@ -267,7 +267,12 @@ Full path-by-path map with "read when" hints:
   and unsynced beads are exactly the kind of state that gets lost.)
 - **Full releases (PyPI + Homebrew) only when the operator explicitly asks,**
   and then only through `just release X.Y.Z`
-  ([`docs/packaging.md`](docs/packaging.md)). Do not cut a release for routine
+  ([`docs/packaging.md`](docs/packaging.md)). One explicit ask or brief
+  authorization covers **one** release and **one** version number: a second
+  version — including a follow-up patch for work that merged after the version
+  bump — needs a fresh explicit ask from the operator. Start the version bump
+  only after the last merge meant to ship in that release has landed on `main`,
+  never alongside an in-flight PR. Do not cut a release for routine
   doc/collector work.
 - Release versions are plain numeric `X.Y.Z`; never use a Homebrew `revision`
   or underscore suffix to ship a change. Increment exactly one component,
