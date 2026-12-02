@@ -3,8 +3,8 @@ class Aiuse < Formula
 
   desc "Aggregate AI subscription quotas and flag use-it-or-lose-it allotments"
   homepage "https://github.com/djbclark/aiuse"
-  url "https://github.com/djbclark/aiuse/archive/refs/tags/v5.7.0.tar.gz"
-  sha256 "a33245e53eb0e3086293fafdf63d7a8cc1ee2104a918a5f59d9b2daabf32fb4a"
+  url "https://github.com/djbclark/aiuse/archive/refs/tags/v5.8.0.tar.gz"
+  sha256 "689eb32a252b3a763fb26c6b29574a79631389d63367ecb61b18d61a2b1cc689"
   license "MIT"
   head "https://github.com/djbclark/aiuse.git", branch: "main"
 
