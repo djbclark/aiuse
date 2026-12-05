@@ -443,3 +443,17 @@ def test_cswap_drops_hydrated_window_past_reset_and_rejects_old_unexhausted_last
     assert stale_unexhausted.windows == []
     assert stale_unexhausted.error is not None
     assert "Canonical Claude usage unavailable" in stale_unexhausted.error
+
+
+def test_plan_label_comes_from_cswap_plan_block():
+    item = {
+        "number": 3,
+        "email": "pro-account@example.org",
+        "usageStatus": "ok",
+        "usage": {"fiveHour": {"pct": 1}},
+        "plan": {"label": "Pro", "tier": "default_claude_pro"},
+    }
+    assert _account_from_item(item, 2).plan == "Pro"
+    assert _account_from_item({**item, "plan": {"planDisplayName": "Ultra"}}, 2).plan == "Ultra"
+    assert _account_from_item({**item, "plan": None}, 2).plan is None
+    assert _account_from_item({k: v for k, v in item.items() if k != "plan"}, 2).plan is None

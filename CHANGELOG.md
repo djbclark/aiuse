@@ -14,6 +14,10 @@ Releases before 3.9.0 are in the
 
 ### Added
 
+- cswap Claude rows now carry the plan name cswap reports for the slot
+  (`plan` is `Pro`, `Ultra`, ...), so accounts on different tiers are told apart
+  in reports and JSON; price them separately with
+  `[plans.claude."<email>"] monthly_price`.
 - `api-credits` row (Codex/OpenAI credits) can show a day countdown. CodexBar
   sends a balance and no date, so record one: `[credits.codex] expires_at =
 "2026-12-16"` (the ChatGPT plan renewal day; optionally per account). Once
