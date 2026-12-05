@@ -37,3 +37,6 @@ opencode.json
 /dist-deb/
 /result
 /result-*
+
+# Stray client debug log (holds account ids); written to the cwd by a ChatGPT usage probe
+/error.log
