@@ -184,6 +184,7 @@ def _account_from_item(
         source="cswap",
         provider="claude",
         account=account_name,
+        plan=_plan_label(item.get("plan")),
         billing_kind=billing_kind,
         windows=windows,
         balance_usd=balance_usd,
@@ -193,6 +194,17 @@ def _account_from_item(
         raw=item,
         collected_at=collected_at,
     )
+
+
+def _plan_label(plan: Any) -> str | None:
+    """Plan name cswap reports for the slot (e.g. ``Pro``, ``Ultra``), if any."""
+    if not isinstance(plan, dict):
+        return None
+    for key in ("label", "planDisplayName"):
+        value = plan.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 def _windows_from_usage(usage: dict[str, Any]) -> list[QuotaWindow]:
