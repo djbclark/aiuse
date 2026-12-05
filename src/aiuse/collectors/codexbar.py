@@ -577,7 +577,7 @@ def _collect_codexbar_impl(
             timeout=timeout,
             catalog=catalog,
         )
-        return _filter_omp_by_config_organization(_with_disabled(attached), config)
+        return _apply_codex_credits_expiry(_filter_omp_by_config_organization(_with_disabled(attached), config), config)
 
     def _with_disabled(found: list[AccountUsage]) -> list[AccountUsage]:
         if not include_disabled:
@@ -692,6 +692,41 @@ def _collect_codexbar_impl(
         raise CollectorError("; ".join(errors))
     bedrock_queried = any(p is not None and canonical_provider(p) == "bedrock" for p in provider_list)
     return finish(accounts + _query_error_rows(errors), queried=bedrock_queried)
+
+
+def _apply_codex_credits_expiry(
+    accounts: list[AccountUsage], config: dict[str, Any] | None, *, now: datetime | None = None
+) -> list[AccountUsage]:
+    """Give the Codex prepaid-credits window its configured expiry as a countdown.
+
+    CodexBar reports a balance and no date, so ``[credits.codex] monthly_day`` (billing-cycle
+    credits) or ``expires_at`` (a fixed date) supplies it. A fixed date already past, with no
+    ``monthly_day``, is ignored (stale config; the row keeps "(no reset)") with a note.
+    """
+    from aiuse.config import codex_credits_expiry
+
+    now = now or utcnow()
+    for account in accounts:
+        if canonical_provider(account.provider) != "codex":
+            continue
+        found = codex_credits_expiry(config, account.account, now=now)
+        if found is None:
+            continue
+        expires, text = found
+        for window in account.windows:
+            if window.window_id != "codex-api-credits":
+                continue
+            if expires <= now:
+                account.notes.append(f"[credits.codex] expires_at {text} has passed; update it.")
+                continue
+            credits = window.raw.get("credits_remaining") if isinstance(window.raw, dict) else None
+            shown = ""
+            if isinstance(credits, (int, float)) and not isinstance(credits, bool):
+                shown = f"{(0.0 if credits == 0 else credits):g} credits · "
+            window.resets_at = expires
+            window.reset_description = f"↓ {shown}expire {expires.date().isoformat()}"
+            window.raw["resets_at"] = text  # date-only text keeps the countdown marked as an estimate
+    return accounts
 
 
 def _filter_omp_by_config_organization(

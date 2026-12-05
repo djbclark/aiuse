@@ -10,6 +10,19 @@ Releases before 3.9.0 are in the
 [GitHub releases](https://github.com/djbclark/aiuse/releases) and the git log
 (`git log v3.8.0`). From 3.12.1 on, every release adds an entry here.
 
+## [Unreleased]
+
+### Added
+
+- `api-credits` row (Codex/OpenAI credits) can show a day countdown. CodexBar
+  sends a balance and no date, so record one: `[credits.codex] expires_at =
+"2026-12-16"` (the ChatGPT plan renewal day; optionally per account). Once
+  that static date has passed, months are added automatically
+  (`repeat_months`, default 1; 0 marks a one-off such as purchased credits,
+  which expire 12 months after purchase), so a monthly lapse needs no editing;
+  `monthly_day = 16` is a shorthand. The row reads
+  `↓ 62.55 credits · expires in ~11d 8h`; unset keeps `prepaid (no reset)`.
+
 ## [5.9.2] - 2026-12-02
 
 ### Fixed
