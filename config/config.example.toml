@@ -361,6 +361,20 @@
 # granted_at = "2026-10-13"
 # next_credit_at = "2026-11-06"  # claude.ai Billing → API credits → Next credit
 
+# Codex / OpenAI credits (the api-credits row): CodexBar reports a balance and no date, so
+# record one to get a countdown. expires_at is a static anchor date (UTC midnight when
+# date-only): once it has passed, whole months (repeat_months, default 1) are added until
+# it is in the future, counted from the anchor, so it never needs editing for a monthly
+# lapse. The ChatGPT Pro/Business API-credit benefit lapses with the billing cycle: use the
+# plan's renewal day (ChatGPT Settings → Billing, "auto-renews on ..."). Purchased credits
+# expire 12 months after purchase: repeat_months = 0 (a one-off; noted as lapsed once past).
+# monthly_day = 16 is shorthand when only the day is known. A fixed future expires_at wins.
+# [credits.codex]
+# expires_at = "2026-12-16"
+# repeat_months = 1  # default; 12 = yearly, 0 = one-off
+# [credits.codex."me@example.com"]  # optional per-account override
+# monthly_day = 3
+
 # Optional macOS codesign identity for `aiuse trust sign-caut`.
 # [macos]
 # codesign_identity = "aiuse-local-codesign"

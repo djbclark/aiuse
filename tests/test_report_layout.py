@@ -1,7 +1,7 @@
 """Matrix column order (PACE after SCOPE, OTHER last) and where the AI line goes."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -421,3 +421,27 @@ def test_codex_openai_api_row_hides_reset_credits_and_explains_no_reset():
     assert "3 reset credits" in sub_line
     assert "3 reset credits" not in api_line
     assert "* [↓ 0 credits · prepaid (no reset)]" in api_line
+
+
+def test_codex_openai_api_row_shows_expiry_countdown_when_configured():
+    now = datetime(2026, 12, 5, 12, tzinfo=UTC)
+    codex = AccountUsage(
+        source="codexbar",
+        provider="codex",
+        account="user@example.com",
+        plan="pro",
+        credits_remaining=62.55,
+        windows=[
+            QuotaWindow(
+                label="OpenAI API credits",
+                window_id="codex-api-credits",
+                resets_at=datetime(2027, 8, 14, tzinfo=UTC),
+                reset_description="↓ 62.55 credits · expire 2027-08-14",
+                raw={"credits_remaining": 62.55, "resets_at": "2027-08-14"},
+            ),
+        ],
+    )
+    snap = Snapshot(collected_at=now, accounts=[codex])
+    rows = _build_matrix_rows([], snap, {})
+    by_scope = {row.scope: row for row in rows}
+    assert by_scope["api-credits"].note == "↓ 62.55 credits · expires in ~251d 12h"

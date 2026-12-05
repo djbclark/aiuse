@@ -1668,6 +1668,29 @@ def _matrix_rate_gate_note(account: AccountUsage, now: datetime) -> str | None:
     return f"rate-gated until {until}{dollars}"
 
 
+def _prepaid_expiry_note(pool: list[QuotaWindow], account: AccountUsage, now: datetime) -> str | None:
+    """Balance plus a live day countdown for prepaid credits with a configured expiry.
+
+    ``[credits.codex] expires_at`` is the only source of the date (CodexBar sends none), so
+    a date-only value reads ``~252d`` (an estimate) and the note is recomputed on every render.
+    """
+    from aiuse.collectors.cswap import _countdown_from_reset
+
+    for window in pool:
+        if window.resets_at is None or window.resets_at <= now:
+            continue
+        raw_rem = window.raw.get("credits_remaining") if isinstance(window.raw, dict) else None
+        rem = (
+            raw_rem
+            if isinstance(raw_rem, (int, float)) and not isinstance(raw_rem, bool)
+            else account.credits_remaining
+        )
+        shown = "" if rem is None else f"↓ {(0.0 if rem == 0 else rem):g} credits · "
+        mark = "" if window.reset_time_is_precise() else "~"
+        return f"{shown}expires in {mark}{_countdown_from_reset(window.resets_at, now=now)}"
+    return None
+
+
 def _build_matrix_rows(
     alerts: list[UseOrLoseAlert],
     snapshot: Snapshot | None,
@@ -1816,8 +1839,10 @@ def _build_matrix_rows(
             note = None
             tail_note = None
             if not clocks:
+                if pool_id == "codex_openai_api":
+                    note = _prepaid_expiry_note(pool, account, now)
                 for window in pool:
-                    if window.reset_description:
+                    if note is None and window.reset_description:
                         note = window.reset_description
                         break
                 if note is None and pool_id == "codex_openai_api":

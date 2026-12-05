@@ -8,7 +8,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from aiuse.collectors.base import CollectorError
-from aiuse.collectors.codexbar import _from_row, _normalize_providers, _parse_enabled_providers, _query_providers
+from aiuse.collectors.codexbar import (
+    _apply_codex_credits_expiry,
+    _from_row,
+    _normalize_providers,
+    _parse_enabled_providers,
+    _query_providers,
+)
 from aiuse.models import BillingKind, QuotaWindow, infer_window_clock, utcnow
 
 _FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -416,6 +422,126 @@ def test_codex_openai_api_credits_window_unknown_percent_when_positive():
     )
     credits = _codex_credits_window(acc)
     assert credits.remaining_percent is None
+
+
+def _codex_with_credits(remaining=62.55):
+    return _from_row(
+        {
+            "provider": "codex",
+            "source": "oauth",
+            "account": "me@example.com",
+            "usage": {"primary": {"usedPercent": 4, "windowMinutes": 10080}},
+            "credits": {"remaining": remaining},
+        }
+    )
+
+
+def test_codex_credits_expiry_from_config_gives_countdown():
+    acc = _codex_with_credits()
+    now = datetime(2026, 12, 5, tzinfo=UTC)
+    config = {"credits": {"codex": {"expires_at": "2027-08-14"}}}
+    _apply_codex_credits_expiry([acc], config, now=now)
+    credits = _codex_credits_window(acc)
+    assert credits.resets_at == datetime(2027, 8, 14, tzinfo=UTC)
+    assert credits.reset_description == "↓ 62.55 credits · expire 2027-08-14"
+    assert credits.reset_time_is_precise() is False  # date only: an estimate
+
+
+def test_codex_credits_expiry_per_account_wins_over_shared():
+    acc = _codex_with_credits()
+    config = {
+        "credits": {"codex": {"expires_at": "2027-08-14", "ME@example.com": {"expires_at": "2027-03-02T12:00:00Z"}}}
+    }
+    _apply_codex_credits_expiry([acc], config, now=datetime(2026, 12, 5, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 3, 2, 12, tzinfo=UTC)
+
+
+def test_codex_credits_expiry_ignored_when_unset_or_invalid():
+    now = datetime(2026, 12, 5, tzinfo=UTC)
+    for config in (None, {}, {"credits": {"codex": {"expires_at": "not a date"}}}):
+        acc = _codex_with_credits()
+        _apply_codex_credits_expiry([acc], config, now=now)
+        assert _codex_credits_window(acc).resets_at is None
+
+
+def test_codex_credits_past_expires_at_rolls_forward_by_months():
+    # The configured date is a static anchor; once it passes, whole months are added.
+    config = {"credits": {"codex": {"expires_at": "2026-12-16"}}}
+    for now, want in (
+        (datetime(2026, 12, 5, tzinfo=UTC), datetime(2026, 12, 16, tzinfo=UTC)),
+        (datetime(2026, 12, 16, tzinfo=UTC), datetime(2027, 1, 16, tzinfo=UTC)),  # the instant itself is past
+        (datetime(2027, 3, 20, 9, tzinfo=UTC), datetime(2027, 4, 16, tzinfo=UTC)),
+        (datetime(2028, 1, 1, tzinfo=UTC), datetime(2028, 1, 16, tzinfo=UTC)),
+    ):
+        acc = _codex_with_credits()
+        _apply_codex_credits_expiry([acc], config, now=now)
+        credits = _codex_credits_window(acc)
+        assert credits.resets_at == want
+        assert credits.reset_description == f"↓ 62.55 credits · expire {want.date().isoformat()}"
+
+
+def test_codex_credits_roll_forward_counts_from_the_anchor_not_the_clamped_day():
+    config = {"credits": {"codex": {"expires_at": "2027-01-31"}}}
+    acc = _codex_with_credits()
+    _apply_codex_credits_expiry([acc], config, now=datetime(2027, 2, 1, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 2, 28, tzinfo=UTC)
+    acc = _codex_with_credits()
+    _apply_codex_credits_expiry([acc], config, now=datetime(2027, 3, 1, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 3, 31, tzinfo=UTC)
+
+
+def test_codex_credits_roll_forward_keeps_time_of_day_and_honors_repeat_months():
+    acc = _codex_with_credits()
+    config = {"credits": {"codex": {"expires_at": "2026-12-16T14:30:00Z"}}}
+    _apply_codex_credits_expiry([acc], config, now=datetime(2027, 1, 20, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 2, 16, 14, 30, tzinfo=UTC)
+    acc = _codex_with_credits()
+    yearly = {"credits": {"codex": {"expires_at": "2026-08-14", "repeat_months": 12}}}
+    _apply_codex_credits_expiry([acc], yearly, now=datetime(2026, 12, 5, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 8, 14, tzinfo=UTC)
+
+
+def test_codex_credits_one_off_past_date_is_noted_not_shown():
+    now = datetime(2026, 12, 5, tzinfo=UTC)
+    acc = _codex_with_credits()
+    one_off = {"credits": {"codex": {"expires_at": "2026-01-01", "repeat_months": 0}}}
+    _apply_codex_credits_expiry([acc], one_off, now=now)
+    credits = _codex_credits_window(acc)
+    assert credits.resets_at is None
+    assert credits.reset_description is not None and credits.reset_description.endswith("prepaid (no reset)")
+    assert any("has passed" in n for n in acc.notes)
+
+
+def test_codex_credits_monthly_day_rolls_to_next_occurrence():
+    config = {"credits": {"codex": {"monthly_day": 16}}}
+    acc = _codex_with_credits()
+    _apply_codex_credits_expiry([acc], config, now=datetime(2026, 12, 5, 15, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2026, 12, 16, tzinfo=UTC)
+    # On and after the day itself it moves to next month, across the year end too.
+    acc = _codex_with_credits()
+    _apply_codex_credits_expiry([acc], config, now=datetime(2026, 12, 16, 0, 0, 1, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 1, 16, tzinfo=UTC)
+
+
+def test_codex_credits_monthly_day_clamps_to_short_month_and_rejects_bad_values():
+    acc = _codex_with_credits()
+    _apply_codex_credits_expiry(
+        [acc], {"credits": {"codex": {"monthly_day": 31}}}, now=datetime(2027, 2, 5, tzinfo=UTC)
+    )
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 2, 28, tzinfo=UTC)
+    for bad in (0, 32, "16", True, 1.5):
+        acc = _codex_with_credits()
+        _apply_codex_credits_expiry(
+            [acc], {"credits": {"codex": {"monthly_day": bad}}}, now=datetime(2026, 12, 5, tzinfo=UTC)
+        )
+        assert _codex_credits_window(acc).resets_at is None
+
+
+def test_codex_credits_future_expires_at_beats_monthly_day():
+    acc = _codex_with_credits()
+    both = {"credits": {"codex": {"expires_at": "2027-08-14", "monthly_day": 16}}}
+    _apply_codex_credits_expiry([acc], both, now=datetime(2026, 12, 5, tzinfo=UTC))
+    assert _codex_credits_window(acc).resets_at == datetime(2027, 8, 14, tzinfo=UTC)
 
 
 def test_parse_enabled_providers_filters_to_enabled_true():

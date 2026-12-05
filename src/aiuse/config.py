@@ -8,12 +8,14 @@ it is the sole default config file; having both is an explicit migration error.
 
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import math
 import os
 import sys
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1033,6 +1035,87 @@ def credit_grant_from_config(config: Any, provider: str) -> tuple[float, Any, An
     if total is None or granted is None:
         return None
     return total, granted, expires
+
+
+def _add_months(anchor: datetime, months: int) -> datetime:
+    """``anchor`` moved ``months`` later, keeping its day of month (clamped to the target month's length)."""
+    index = anchor.year * 12 + (anchor.month - 1) + months
+    year, month = divmod(index, 12)
+    month += 1
+    day = min(anchor.day, calendar.monthrange(year, month)[1])
+    return anchor.replace(year=year, month=month, day=day)
+
+
+def _roll_forward(anchor: datetime, step_months: int, now: datetime) -> datetime:
+    """First ``anchor + k * step_months`` (k >= 0) after ``now``; always counted from the anchor,
+    so a 31st clamped to Feb 28 comes back as Mar 31."""
+    k = 0
+    while True:
+        candidate = _add_months(anchor, k * step_months)
+        if candidate > now:
+            return candidate
+        k += 1
+
+
+def _next_monthly_day(day: int, now: datetime) -> datetime:
+    """Next UTC midnight after ``now`` on day-of-month ``day`` (clamped to the month's length)."""
+    year, month = now.year, now.month
+    while True:
+        candidate = datetime(year, month, min(day, calendar.monthrange(year, month)[1]), tzinfo=timezone.utc)
+        if candidate > now:
+            return candidate
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+
+
+def codex_credits_expiry(
+    config: Any, account: str | None = None, *, now: datetime | None = None
+) -> tuple[datetime, str] | None:
+    """Configured next expiry of the Codex/OpenAI credit balance, as ``(datetime, text)``.
+
+    CodexBar sends a balance and no date, so the operator records it under ``[credits.codex]``:
+
+    - ``expires_at = "2026-12-16"`` (ISO date or datetime; date-only is UTC midnight): the
+      next lapse. Once it has passed it **rolls forward by itself**, adding ``repeat_months``
+      (default 1: the ChatGPT Pro/Business API-credit benefit expires at the end of every
+      billing cycle) until the result is in the future, always counted from the configured
+      date (a 31st clamps to Feb 28, then returns to Mar 31). ``repeat_months = 0`` marks a
+      one-off date (purchased credits: 12 months after purchase; a promotion), which is
+      returned as is once past so the caller can say it has lapsed. ``12`` is a yearly lapse.
+    - ``monthly_day = 16``: shorthand when only the day of the month is known; same as an
+      ``expires_at`` on the next such day with ``repeat_months = 1``.
+
+    A per-account table wins over the shared key: ``[credits.codex."me@example.com"]``.
+    Returns None when nothing usable is set.
+    """
+    if not isinstance(config, dict):
+        return None
+    credits = config.get("credits")
+    meta = credits.get("codex") if isinstance(credits, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    now = now or utcnow()
+    scopes: list[dict[Any, Any]] = []
+    if account:
+        want = account.strip().casefold()
+        scopes.extend(sub for key, sub in meta.items() if isinstance(sub, dict) and str(key).strip().casefold() == want)
+    scopes.append(meta)
+    for scope in scopes:
+        raw = scope.get("expires_at")
+        text = str(raw).strip() if raw is not None else ""
+        parsed = parse_dt(text) if text else None
+        if parsed is not None:
+            if parsed > now:
+                return parsed, text
+            step = scope.get("repeat_months", 1)
+            if isinstance(step, int) and not isinstance(step, bool) and step >= 1:
+                rolled = _roll_forward(parsed, step, now)
+                return rolled, rolled.isoformat() if "T" in text or " " in text else rolled.date().isoformat()
+            return parsed, text  # one-off and past: the caller reports it lapsed
+        day = scope.get("monthly_day")
+        if isinstance(day, int) and not isinstance(day, bool) and 1 <= day <= 31:
+            nxt = _next_monthly_day(day, now)
+            return nxt, nxt.date().isoformat()
+    return None
 
 
 def credit_organization_name(config: Any, provider: str = "omp") -> str | None:
