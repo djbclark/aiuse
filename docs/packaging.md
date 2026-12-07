@@ -23,17 +23,17 @@ aggregator CLI). Install all seven with:
 
 ## Status
 
-| Channel                              | Status                                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| Editable / venv (`pip install -e .`) | Supported (dev)                                                                     |
-| **pipx** from PyPI                   | Live: `pipx install aiuse` → https://pypi.org/project/aiuse/                        |
-| **pipx** from GitHub                 | `pipx install 'git+https://github.com/djbclark/aiuse.git'`                          |
-| **PyPI Trusted Publishing (OIDC)**   | **Live and verified** — see below                                                   |
-| **Homebrew** personal tap            | Live: `brew tap djbclark/aiuse && brew trust djbclark/aiuse && brew install aiuse`  |
-| homebrew-core                        | Not submitted                                                                       |
-| **Nix flake**                        | Live: `nix run github:djbclark/aiuse` / `nix profile install github:djbclark/aiuse` |
-| **Debian/Ubuntu `.deb`**             | Live: `aiuse_<version>_all.deb` on each GitHub release (`publish.yml` `deb` job)    |
-| nixpkgs                              | Not submitted                                                                       |
+| Channel                              | Status                                                                            |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| Editable / venv (`pip install -e .`) | Supported (dev)                                                                   |
+| **pipx** from PyPI                   | Live: `pipx install aiuse` → https://pypi.org/project/aiuse/                      |
+| **pipx** from GitHub                 | `pipx install 'git+https://github.com/frdminc/aiuse.git'`                         |
+| **PyPI Trusted Publishing (OIDC)**   | **Live and verified** — see below                                                 |
+| **Homebrew** personal tap            | Live: `brew tap frdminc/aiuse && brew trust frdminc/aiuse && brew install aiuse`  |
+| homebrew-core                        | Not submitted                                                                     |
+| **Nix flake**                        | Live: `nix run github:frdminc/aiuse` / `nix profile install github:frdminc/aiuse` |
+| **Debian/Ubuntu `.deb`**             | Live: `aiuse_<version>_all.deb` on each GitHub release (`publish.yml` `deb` job)  |
+| nixpkgs                              | Not submitted                                                                     |
 
 ## Version note
 
@@ -48,8 +48,8 @@ by GitHub Actions via Trusted Publishing. Current published release: **`5.9.2`**
 pipx install aiuse
 
 # Homebrew
-brew tap djbclark/aiuse
-brew trust djbclark/aiuse
+brew tap frdminc/aiuse
+brew trust frdminc/aiuse
 brew install aiuse
 ```
 
@@ -81,7 +81,7 @@ shadow the formula this machine uses to test a release.
 | Workflow name      | `publish.yml`                                                       |
 | Environment name   | `pypi`                                                              |
 
-**Verified:** [Actions run for `v2.1.1`](https://github.com/djbclark/aiuse/actions/runs/30099193664)
+**Verified:** [Actions run for `v2.1.1`](https://github.com/frdminc/aiuse/actions/runs/30099193664)
 uploaded https://pypi.org/project/aiuse/2.1.1/ with OIDC (no token).
 
 If the publisher is ever removed, re-add it on the PyPI publishing settings page
@@ -112,7 +112,7 @@ just release-dry 2.1.16
 8. Sync `~/src/homebrew-aiuse` tap when that clone exists
 9. Force-refresh Homebrew and its just-pushed tap, verify the tap formula is
    the requested version, upgrade this Mac, confirm its version, and run
-   `brew test djbclark/aiuse/aiuse`
+   `brew test frdminc/aiuse/aiuse`
 10. Confirm both `aiuse --version` and `ai --version` on PATH report the
     released version. The script does not run `pipx upgrade`, because a pipx
     copy in `~/.local/bin` would shadow the Homebrew formula. On this machine
@@ -183,11 +183,11 @@ OIDC is the normal path; keep or revoke the API token as you prefer.
 Canonical formula in this repo:
 [`packaging/homebrew/aiuse.rb`](../packaging/homebrew/aiuse.rb).
 
-Tap: https://github.com/djbclark/homebrew-aiuse → `brew tap djbclark/aiuse`.
+Tap: https://github.com/frdminc/homebrew-aiuse → `brew tap frdminc/aiuse`.
 
 ```bash
-brew tap djbclark/aiuse
-brew trust djbclark/aiuse   # required for third-party taps
+brew tap frdminc/aiuse
+brew trust frdminc/aiuse   # required for third-party taps
 brew install aiuse
 ```
 
@@ -195,7 +195,7 @@ After each tagged release, update `url` / `sha256` in the in-repo formula and
 sync `Formula/aiuse.rb` in the tap:
 
 ```bash
-curl -sL "https://github.com/djbclark/aiuse/archive/refs/tags/vX.Y.Z.tar.gz" \
+curl -sL "https://github.com/frdminc/aiuse/archive/refs/tags/vX.Y.Z.tar.gz" \
   | shasum -a 256
 ```
 

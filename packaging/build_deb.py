@@ -35,7 +35,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DIST_PACKAGES = Path("usr/lib/python3/dist-packages")
 MAINTAINER = "djbclark <131936+djbclark@users.noreply.github.com>"
-HOMEPAGE = "https://github.com/djbclark/aiuse"
+HOMEPAGE = "https://github.com/frdminc/aiuse"
 # Debian package names for the runtime requirements in pyproject.toml.
 DEPENDS = [
     "python3 (>= 3.11)",

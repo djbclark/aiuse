@@ -1,4 +1,4 @@
-# bash completion for aiuse (djbclark/aiuse)
+# bash completion for aiuse (frdminc/aiuse)
 # Install: source this file, or:
 #   eval "$(aiuse --print-completion bash)"
 

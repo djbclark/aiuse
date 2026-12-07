@@ -2,7 +2,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/aiuse.svg)](https://pypi.org/project/aiuse/)
 [![Python](https://img.shields.io/pypi/pyversions/aiuse.svg)](https://pypi.org/project/aiuse/)
-[![Tests](https://github.com/djbclark/aiuse/actions/workflows/test.yml/badge.svg)](https://github.com/djbclark/aiuse/actions/workflows/test.yml)
+[![Tests](https://github.com/frdminc/aiuse/actions/workflows/test.yml/badge.svg)](https://github.com/frdminc/aiuse/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/pypi/l/aiuse.svg)](LICENSE)
 
 **Your AI subscriptions reset unused capacity you already paid for.** Claude,
@@ -221,7 +221,7 @@ disabled while its Keychain-prompting bug is open.
 ```bash
 pipx install aiuse
 # or from git tip:
-# pipx install 'git+https://github.com/djbclark/aiuse.git'
+# pipx install 'git+https://github.com/frdminc/aiuse.git'
 aiuse doctor
 ```
 
@@ -230,17 +230,17 @@ aiuse doctor
 **Homebrew (personal tap):**
 
 ```bash
-brew tap djbclark/aiuse
-brew trust djbclark/aiuse
+brew tap frdminc/aiuse
+brew trust frdminc/aiuse
 brew install aiuse
 ```
 
 **Nix (flake, Linux and macOS):**
 
 ```bash
-nix run github:djbclark/aiuse -- --version      # try it without installing
-nix profile install github:djbclark/aiuse       # install aiuse and ai
-nix run github:djbclark/aiuse/v5.4.1             # pin a release tag
+nix run github:frdminc/aiuse -- --version      # try it without installing
+nix profile install github:frdminc/aiuse       # install aiuse and ai
+nix run github:frdminc/aiuse/v5.4.1             # pin a release tag
 ```
 
 The flake also exposes `packages.<system>.aiuse`, `apps.<system>.aiuse` and
@@ -252,7 +252,7 @@ architecture-independent `aiuse_<version>_all.deb` that uses the distro's
 `python3-yaml`, `python3-requests` and `python3-rich`:
 
 ```bash
-gh release download --repo djbclark/aiuse --pattern 'aiuse_*_all.deb'
+gh release download --repo frdminc/aiuse --pattern 'aiuse_*_all.deb'
 sudo apt install ./aiuse_*_all.deb
 ```
 

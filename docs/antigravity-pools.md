@@ -155,7 +155,7 @@ How it works (`src/aiuse/collectors/throttle.py`):
 4. Configure with `[query_min_interval]` in `config.toml`
    (`antigravity = 900` is the default; `0` disables; other provider ids can
    be added).
-5. **Cheap source first** ([#34](https://github.com/djbclark/aiuse/issues/34),
+5. **Cheap source first** ([#34](https://github.com/frdminc/aiuse/issues/34),
    2026-10-09). CodexBar's default `auto` source for antigravity reads the agy
    CLI, which spawns agy three times per probe and boots its language server
    each time. aiuse now passes `--source oauth` first (stored Google auth,

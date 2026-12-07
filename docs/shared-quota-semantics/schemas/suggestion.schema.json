@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/djbclark/aiuse/docs/shared-quota-semantics/schemas/suggestion.schema.json",
+  "$id": "https://github.com/frdminc/aiuse/docs/shared-quota-semantics/schemas/suggestion.schema.json",
   "title": "Suggestion",
   "type": ["object", "null"],
   "additionalProperties": true,

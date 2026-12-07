@@ -190,8 +190,8 @@ def _rewrite_homebrew_formula(path: Path, version: str, sha256: str) -> None:
     # forward into the published formula.
     text = re.sub(r"(?m)^[ \t]*revision\s+\d+[ \t]*\n", "", text)
     text, n1 = re.subn(
-        r'url "https://github.com/djbclark/aiuse/archive/refs/tags/v[^"]+\.tar\.gz"',
-        f'url "https://github.com/djbclark/aiuse/archive/refs/tags/v{version}.tar.gz"',
+        r'url "https://github.com/(?:frdminc|djbclark)/aiuse/archive/refs/tags/v[^"]+\.tar\.gz"',
+        f'url "https://github.com/frdminc/aiuse/archive/refs/tags/v{version}.tar.gz"',
         text,
         count=1,
     )
@@ -446,7 +446,7 @@ def _wait_for_pypi(version: str, *, timeout_s: int, dry_run: bool) -> None:
 
 
 def _tarball_sha256(version: str, *, dry_run: bool) -> str:
-    url = f"https://github.com/djbclark/aiuse/archive/refs/tags/v{version}.tar.gz"
+    url = f"https://github.com/frdminc/aiuse/archive/refs/tags/v{version}.tar.gz"
     if dry_run:
         _log(f"[dry-run] fetch sha256 for {url}")
         return "0" * 64
@@ -498,16 +498,16 @@ def _sync_tap(version: str, *, tap_path: Path, dry_run: bool) -> None:
 
 def _upgrade_and_test_homebrew(version: str, *, dry_run: bool) -> None:
     """Refresh the published tap, upgrade this Mac, and test the new formula."""
-    formula = "djbclark/aiuse/aiuse"
+    formula = "frdminc/aiuse/aiuse"
     # ``brew update`` can decide a tap is current without fetching its remote
     # (notably when Homebrew auto-updates are disabled).  Refresh the specific
     # just-pushed tap as well, so an upgrade cannot silently use its old formula.
     _run(["brew", "update", "--force"], dry_run=dry_run)
-    tap = _run(["brew", "--repository", "djbclark/aiuse"], capture=True, dry_run=dry_run)
+    tap = _run(["brew", "--repository", "frdminc/aiuse"], capture=True, dry_run=dry_run)
     tap_path = Path((tap.stdout or "").strip())
     if not dry_run:
         if not tap_path.is_dir():
-            raise ReleaseError("Homebrew did not report the djbclark/aiuse tap checkout")
+            raise ReleaseError("Homebrew did not report the frdminc/aiuse tap checkout")
         _run(["git", "fetch", "origin", "main"], cwd=tap_path)
         _run(["git", "merge", "--ff-only", "origin/main"], cwd=tap_path)
         formula_path = tap_path / "Formula" / "aiuse.rb"
@@ -623,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
     _verify_default_path(version, dry_run=dry)
 
     _log(f"done: aiuse {version} ({tag})")
-    _log(f"  release: https://github.com/djbclark/aiuse/releases/tag/{tag}")
+    _log(f"  release: https://github.com/frdminc/aiuse/releases/tag/{tag}")
     _log(f"  pypi:    https://pypi.org/project/aiuse/{version}/")
     return 0
 

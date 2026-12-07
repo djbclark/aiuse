@@ -1,5 +1,5 @@
 #compdef aiuse ai
-# zsh completion for aiuse (djbclark/aiuse)
+# zsh completion for aiuse (frdminc/aiuse)
 # Install: source this file, or:
 #   eval "$(aiuse --print-completion zsh)"
 

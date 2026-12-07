@@ -1,7 +1,7 @@
 # Competitive landscape: multi-provider AI quota tools
 
 **Date:** 2026-07-25 (refreshed after product issues **#2–#9** and packaging **2.1.10**)  
-**Product:** [`aiuse`](https://github.com/djbclark/aiuse)  
+**Product:** [`aiuse`](https://github.com/frdminc/aiuse)  
 **Audience:** operators and agents deciding product positioning or “what next?” features.
 
 This note surveys tools that surface AI **subscription / coding-agent quotas**, then
@@ -51,7 +51,7 @@ It:
 9. **Composes ambient** via companions + one-liner (`aiuse status` /
    `prompt` — [`companion-stack.md`](companion-stack.md)), not a native menubar.
 10. **Optional local-runtime note** (Ollama / LM Studio TCP probe) when clouds
-    look empty — advisory only, never ranked as burn ([#7](https://github.com/djbclark/aiuse/issues/7)).
+    look empty — advisory only, never ranked as burn ([#7](https://github.com/frdminc/aiuse/issues/7)).
 11. **Dogfoods shared semantics** v0.1
     ([`shared-quota-semantics/`](shared-quota-semantics/)) for peer interop.
 
@@ -388,11 +388,11 @@ others as cross-checks ([`runner.py`](../src/aiuse/collectors/runner.py)).
 
 Full effort map and trackers: [`next-options.md`](next-options.md).
 
-1. **Collector reliability** — cswap last-good (Step 33 / [#1](https://github.com/djbclark/aiuse/issues/1)), CodexBar web-preferred providers.
-2. **Decision layer polish** — ladder edge cases, shared allotment, prepaid `n/a`, denser history ([#13](https://github.com/djbclark/aiuse/issues/13)).
-3. **Optional MCP stdio** on top of `aiuse serve` — only if agents need native MCP ([#11](https://github.com/djbclark/aiuse/issues/11)).
-4. **Companion stack** — keep documenting CodexBar/OpenUsage ambient + `aiuse` rank (do not rebuild menubar); optional pull `watch` ([#14](https://github.com/djbclark/aiuse/issues/14)).
-5. **Peer outreach** for shared-quota-semantics ([#12](https://github.com/djbclark/aiuse/issues/12)); more fixtures ([#15](https://github.com/djbclark/aiuse/issues/15)).
+1. **Collector reliability** — cswap last-good (Step 33 / [#1](https://github.com/frdminc/aiuse/issues/1)), CodexBar web-preferred providers.
+2. **Decision layer polish** — ladder edge cases, shared allotment, prepaid `n/a`, denser history ([#13](https://github.com/frdminc/aiuse/issues/13)).
+3. **Optional MCP stdio** on top of `aiuse serve` — only if agents need native MCP ([#11](https://github.com/frdminc/aiuse/issues/11)).
+4. **Companion stack** — keep documenting CodexBar/OpenUsage ambient + `aiuse` rank (do not rebuild menubar); optional pull `watch` ([#14](https://github.com/frdminc/aiuse/issues/14)).
+5. **Peer outreach** for shared-quota-semantics ([#12](https://github.com/frdminc/aiuse/issues/12)); more fixtures ([#15](https://github.com/frdminc/aiuse/issues/15)).
 
 ---
 
@@ -406,16 +406,16 @@ router/menubar product shape that is not this project’s job.
 **Move ideas into `aiuse`:** **Done for the competitive-strategy backlog**
 (issues **#2–#9**, shipped in **2.1.9 / 2.1.10**):
 
-| Idea (source)                                            | Issue                                            | Status in `aiuse`                                                          |
-| -------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
-| `suggest`-style single winner (quotabot)                 | [#2](https://github.com/djbclark/aiuse/issues/2) | **Done** — `aiuse suggest` + JSON `suggestion`                             |
-| Louder exhaustion / burn-rate forecast (onWatch)         | [#3](https://github.com/djbclark/aiuse/issues/3) | **Done** — ladder/status forecast fragments from pace                      |
-| Ambient companion stack + one-liner (CodexBar/OpenUsage) | [#4](https://github.com/djbclark/aiuse/issues/4) | **Done** — [`companion-stack.md`](companion-stack.md), `status` / `prompt` |
-| Optional MCP or loopback query surface                   | [#5](https://github.com/djbclark/aiuse/issues/5) | **Done (MVP)** — `aiuse serve`; MCP stdio deferred                         |
-| Deeper History that teaches                              | [#6](https://github.com/djbclark/aiuse/issues/6) | **Done** — History section + `learn_from_history`                          |
-| Local runtime fallback _note_ when clouds empty          | [#7](https://github.com/djbclark/aiuse/issues/7) | **Done** — optional INFO probes (off by default)                           |
-| `health_path` / probe URL overrides                      | [#8](https://github.com/djbclark/aiuse/issues/8) | **Done** — collector `health_path` / `probe_url`                           |
-| Shared quota-semantics package                           | [#9](https://github.com/djbclark/aiuse/issues/9) | **Done** — v0.1 in-tree + pytest dogfood                                   |
+| Idea (source)                                            | Issue                                           | Status in `aiuse`                                                          |
+| -------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
+| `suggest`-style single winner (quotabot)                 | [#2](https://github.com/frdminc/aiuse/issues/2) | **Done** — `aiuse suggest` + JSON `suggestion`                             |
+| Louder exhaustion / burn-rate forecast (onWatch)         | [#3](https://github.com/frdminc/aiuse/issues/3) | **Done** — ladder/status forecast fragments from pace                      |
+| Ambient companion stack + one-liner (CodexBar/OpenUsage) | [#4](https://github.com/frdminc/aiuse/issues/4) | **Done** — [`companion-stack.md`](companion-stack.md), `status` / `prompt` |
+| Optional MCP or loopback query surface                   | [#5](https://github.com/frdminc/aiuse/issues/5) | **Done (MVP)** — `aiuse serve`; MCP stdio deferred                         |
+| Deeper History that teaches                              | [#6](https://github.com/frdminc/aiuse/issues/6) | **Done** — History section + `learn_from_history`                          |
+| Local runtime fallback _note_ when clouds empty          | [#7](https://github.com/frdminc/aiuse/issues/7) | **Done** — optional INFO probes (off by default)                           |
+| `health_path` / probe URL overrides                      | [#8](https://github.com/frdminc/aiuse/issues/8) | **Done** — collector `health_path` / `probe_url`                           |
+| Shared quota-semantics package                           | [#9](https://github.com/frdminc/aiuse/issues/9) | **Done** — v0.1 in-tree + pytest dogfood                                   |
 
 **Explicitly skip absorbing:** full menubar app, own scraper matrix, request
 routing / LiteLLM leases, ccusage-as-plan-%.
@@ -424,12 +424,12 @@ routing / LiteLLM leases, ccusage-as-plan-%.
 
 See also [`next-options.md`](next-options.md).
 
-| Item                                                                                                  | Notes                                                     |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Step 33 / [#1](https://github.com/djbclark/aiuse/issues/1)                                            | Blocked on cswap `lastGoodUsage` upstream                 |
-| [#10](https://github.com/djbclark/aiuse/issues/10)                                                    | Public announce (operator posts)                          |
-| [#11](https://github.com/djbclark/aiuse/issues/11)                                                    | Optional MCP stdio on top of `serve`                      |
-| [#12](https://github.com/djbclark/aiuse/issues/12)–[#15](https://github.com/djbclark/aiuse/issues/15) | Optional polish (peer outreach, History, watch, fixtures) |
+| Item                                                                                                | Notes                                                     |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Step 33 / [#1](https://github.com/frdminc/aiuse/issues/1)                                           | Blocked on cswap `lastGoodUsage` upstream                 |
+| [#10](https://github.com/frdminc/aiuse/issues/10)                                                   | Public announce (operator posts)                          |
+| [#11](https://github.com/frdminc/aiuse/issues/11)                                                   | Optional MCP stdio on top of `serve`                      |
+| [#12](https://github.com/frdminc/aiuse/issues/12)–[#15](https://github.com/frdminc/aiuse/issues/15) | Optional polish (peer outreach, History, watch, fixtures) |
 
 **Move ideas into competitors (semantics, not code merge):** **Yes,
 selectively** — prepaid = no use-or-lose urgency, shared-allotment / governing

@@ -1,9 +1,9 @@
 # Watch mode: opt-in full-screen monitor
 
 **Date:** 2026-08-18
-**Status:** Implemented on `main` after 3.0.23 (refines [Issue #14](https://github.com/djbclark/aiuse/issues/14)).
+**Status:** Implemented on `main` after 3.0.23 (refines [Issue #14](https://github.com/frdminc/aiuse/issues/14)).
 Library: **Rich `Live(screen=True)`** (2026-08-19).
-**Related:** [`pretty-display.md`](pretty-display.md), [`collector-concurrency.md`](collector-concurrency.md), [`companion-stack.md`](companion-stack.md), [`scheduling.md`](scheduling.md), [Issue #14](https://github.com/djbclark/aiuse/issues/14)
+**Related:** [`pretty-display.md`](pretty-display.md), [`collector-concurrency.md`](collector-concurrency.md), [`companion-stack.md`](companion-stack.md), [`scheduling.md`](scheduling.md), [Issue #14](https://github.com/frdminc/aiuse/issues/14)
 
 ## Summary
 

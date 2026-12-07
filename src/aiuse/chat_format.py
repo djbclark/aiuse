@@ -5,7 +5,7 @@ Slack, and other messaging clients.  No ANSI escape sequences, no hard wraps,
 no LLM tokens — pure code rendering from the same ``Snapshot`` + ``alerts``
 data the pretty terminal renderer uses.
 
-Spec: https://github.com/djbclark/aiuse/issues/29
+Spec: https://github.com/frdminc/aiuse/issues/29
 """
 
 from __future__ import annotations
