@@ -70,7 +70,7 @@ curl -sS 'http://127.0.0.1:28787/v1/ladder?refresh=1' | jq '.alerts[0]'
 
 ## Non-goals (this MVP)
 
-- Full MCP stdio server (optional follow-up: [#11](https://github.com/djbclark/aiuse/issues/11))
+- Full MCP stdio server (optional follow-up: [#11](https://github.com/frdminc/aiuse/issues/11))
 - Binding non-loopback interfaces
 - Auth / multi-user serving
 

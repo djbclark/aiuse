@@ -48,16 +48,16 @@ scheduled sampling +
    [`docs/handoff.md`](docs/handoff.md) (singular) is the pre-3.0.13 archive.
 2. **What next / gap map:** [`docs/next-options.md`](docs/next-options.md)
    (announce → densify history; optional #11–#15 only if pain).
-3. **Operator-only:** announce 3.0.0 via [#10](https://github.com/djbclark/aiuse/issues/10)
+3. **Operator-only:** announce 3.0.0 via [#10](https://github.com/frdminc/aiuse/issues/10)
    when ready; leave the sampling agent collecting.
-4. **Optional expansion / polish (not default):** [#16](https://github.com/djbclark/aiuse/issues/16)
-   DeepSeek second source, [#17](https://github.com/djbclark/aiuse/issues/17)
-   OpenRouter second source, [#18](https://github.com/djbclark/aiuse/issues/18)
-   two Groq client sources; then [#11](https://github.com/djbclark/aiuse/issues/11)
-   MCP · [#13](https://github.com/djbclark/aiuse/issues/13) History ·
-   [#14](https://github.com/djbclark/aiuse/issues/14) watch ·
-   [#15](https://github.com/djbclark/aiuse/issues/15) fixtures ·
-   [#12](https://github.com/djbclark/aiuse/issues/12) peer outreach (last).
+4. **Optional expansion / polish (not default):** [#16](https://github.com/frdminc/aiuse/issues/16)
+   DeepSeek second source, [#17](https://github.com/frdminc/aiuse/issues/17)
+   OpenRouter second source, [#18](https://github.com/frdminc/aiuse/issues/18)
+   two Groq client sources; then [#11](https://github.com/frdminc/aiuse/issues/11)
+   MCP · [#13](https://github.com/frdminc/aiuse/issues/13) History ·
+   [#14](https://github.com/frdminc/aiuse/issues/14) watch ·
+   [#15](https://github.com/frdminc/aiuse/issues/15) fixtures ·
+   [#12](https://github.com/frdminc/aiuse/issues/12) peer outreach (last).
 5. **Parked:** Step **35** (ccusage ≠ plan %) —
    [`docs/claude-local-usage.md`](docs/claude-local-usage.md).
 6. **Historical:** [`docs/fix-implementation-plan.md`](docs/fix-implementation-plan.md),

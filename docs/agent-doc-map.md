@@ -21,7 +21,7 @@ grouping see [`index.md`](index.md).
 - `docs/history-learning.md` — Snapshot persist vs `learn_from_history`; `--full` history line. **Read when:** Enabling / debugging history insights.
 - `docs/collector-concurrency.md` — How collectors run in parallel and timeout (45s; CodexBar opencodego 60s; cswap, caam and openusage_sh 90s). **Read when:** Perf / hang questions.
 - `completions/` — bash/zsh completion scripts. **Read when:** Shell UX.
-- `https://github.com/djbclark/aiuse/issues/1` — Tracks consuming cswap#170 last-good JSON (Step 33). **Read when:** When #170 merges or when checking upstream status.
+- `https://github.com/frdminc/aiuse/issues/1` — Tracks consuming cswap#170 last-good JSON (Step 33). **Read when:** When #170 merges or when checking upstream status.
 - `docs/codexbar-debugging.md` — CodexBar file log (Debug > Logging, levels incl. Trace), log categories, Debug-screen sections, the silent widget-snapshot failure. **Read when:** A CodexBar row or widget file is stale or wrong.
 - `docs/cswap-reliability.md` — Claude/cswap reliability: decision-stale JSON, cache hydration, fallbacks. **Read when:** When Claude rows go missing or multi-account looks wrong.
 - `docs/opencode-go-quota.md` — OpenCode Go: web vs local estimate; shared allotment; **Go ≠ Zen**. **Read when:** When Go % disagrees with the OpenCode TUI / short windows look open.
@@ -44,10 +44,10 @@ grouping see [`index.md`](index.md).
 - `docs/next-options.md` — Recommended next actions + effort map for remaining gaps; open issue index. **Read when:** Open-ended “what next?” / whether to chase a competitive gap.
 - `docs/shared-quota-semantics.md` — Design for language-neutral ranking semantics. **Read when:** Background for the package.
 - `docs/shared-quota-semantics/` — **v0.1 package**: schemas, enums, formulas, golden fixtures (+ pytest dogfood). **Read when:** Contract tests / peer interop.
-- Issues [#2](https://github.com/djbclark/aiuse/issues/2)–[#8](https://github.com/djbclark/aiuse/issues/8) — **Done** (2.1.9): suggest, forecast, status/prompt, serve, History, local note, health_path. **Read when:** Historical competitive-strategy pull; see [`competitive-landscape.md`](competitive-landscape.md).
-- [Issue #9](https://github.com/djbclark/aiuse/issues/9) — **Done** (2.1.10): shared quota-semantics v0.1 + pytest dogfood. **Read when:** Contract tests / peer interop.
-- [Issue #10](https://github.com/djbclark/aiuse/issues/10) — Open · operator: public announce (venues + draft). **Do not auto-post.** **Read when:** Distribution.
-- Issues [#11](https://github.com/djbclark/aiuse/issues/11)–[#15](https://github.com/djbclark/aiuse/issues/15) — Open · optional polish (MCP, peer outreach, History, watch, fixtures). **Read when:** Only if concrete pain; see [`next-options.md`](next-options.md).
+- Issues [#2](https://github.com/frdminc/aiuse/issues/2)–[#8](https://github.com/frdminc/aiuse/issues/8) — **Done** (2.1.9): suggest, forecast, status/prompt, serve, History, local note, health_path. **Read when:** Historical competitive-strategy pull; see [`competitive-landscape.md`](competitive-landscape.md).
+- [Issue #9](https://github.com/frdminc/aiuse/issues/9) — **Done** (2.1.10): shared quota-semantics v0.1 + pytest dogfood. **Read when:** Contract tests / peer interop.
+- [Issue #10](https://github.com/frdminc/aiuse/issues/10) — Open · operator: public announce (venues + draft). **Do not auto-post.** **Read when:** Distribution.
+- Issues [#11](https://github.com/frdminc/aiuse/issues/11)–[#15](https://github.com/frdminc/aiuse/issues/15) — Open · optional polish (MCP, peer outreach, History, watch, fixtures). **Read when:** Only if concrete pain; see [`next-options.md`](next-options.md).
 - `docs/collectors-caut-openusage.md` — caut + OpenUsage install, config, multi-source cross-check priority. **Read when:** New collectors / doctor PATH / site install.
 - `docs/caam.md` — caam (Coding Agent Account Manager) vault-profile limits; consumed-percent mapping, redaction, provider ids. **Read when:** caam rows / new-source priority / vault vs live login.
 - `docs/macos-keychain-trust.md` — Operator guide: `aiuse trust` — stable codesign for caut, Keychain Always Allow. **Read when:** Keychain dialogs / cargo reinstall of caut.

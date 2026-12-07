@@ -84,16 +84,27 @@ def test_rewrite_project_version(tmp_path: Path, release):
 def test_rewrite_homebrew_formula(tmp_path: Path, release):
     formula = tmp_path / "aiuse.rb"
     formula.write_text(
-        'url "https://github.com/djbclark/aiuse/archive/refs/tags/v1.0.0.tar.gz"\n'
+        'url "https://github.com/frdminc/aiuse/archive/refs/tags/v1.0.0.tar.gz"\n'
         "  revision 7\n"
         'sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n',
         encoding="utf-8",
     )
     release._rewrite_homebrew_formula(formula, "2.3.4", "b" * 64)
     text = formula.read_text(encoding="utf-8")
-    assert "v2.3.4.tar.gz" in text
+    assert 'url "https://github.com/frdminc/aiuse/archive/refs/tags/v2.3.4.tar.gz"' in text
     assert ("b" * 64) in text
     assert "revision" not in text
+
+    # Legacy djbclark URLs are also rewritten to frdminc cleanly.
+    formula.write_text(
+        'url "https://github.com/djbclark/aiuse/archive/refs/tags/v1.0.0.tar.gz"\n'
+        'sha256 "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n',
+        encoding="utf-8",
+    )
+    release._rewrite_homebrew_formula(formula, "2.3.5", "c" * 64)
+    legacy_text = formula.read_text(encoding="utf-8")
+    assert 'url "https://github.com/frdminc/aiuse/archive/refs/tags/v2.3.5.tar.gz"' in legacy_text
+    assert ("c" * 64) in legacy_text
 
 
 def test_rewrite_packaging_version(tmp_path: Path, release):
@@ -150,7 +161,7 @@ def test_upgrade_and_test_homebrew_uses_published_formula(monkeypatch, release, 
     tap = tmp_path / "homebrew-aiuse"
     (tap / "Formula").mkdir(parents=True)
     (tap / "Formula" / "aiuse.rb").write_text(
-        'url "https://github.com/djbclark/aiuse/archive/refs/tags/v2.1.18.tar.gz"\n',
+        'url "https://github.com/frdminc/aiuse/archive/refs/tags/v2.1.18.tar.gz"\n',
         encoding="utf-8",
     )
 
@@ -159,9 +170,9 @@ def test_upgrade_and_test_homebrew_uses_published_formula(monkeypatch, release, 
 
         calls.append((argv, kwargs))
         stdout = ""
-        if argv[:3] == ["brew", "--prefix", "djbclark/aiuse/aiuse"]:
+        if argv[:3] == ["brew", "--prefix", "frdminc/aiuse/aiuse"]:
             stdout = "/opt/homebrew/opt/aiuse\n"
-        elif argv[:3] == ["brew", "--repository", "djbclark/aiuse"]:
+        elif argv[:3] == ["brew", "--repository", "frdminc/aiuse"]:
             stdout = f"{tap}\n"
         if argv[-1:] == ["--version"]:
             stdout = "aiuse 2.1.18\n"
@@ -173,14 +184,14 @@ def test_upgrade_and_test_homebrew_uses_published_formula(monkeypatch, release, 
 
     assert [argv for argv, _kwargs in calls] == [
         ["brew", "update", "--force"],
-        ["brew", "--repository", "djbclark/aiuse"],
+        ["brew", "--repository", "frdminc/aiuse"],
         ["git", "fetch", "origin", "main"],
         ["git", "merge", "--ff-only", "origin/main"],
-        ["brew", "upgrade", "djbclark/aiuse/aiuse"],
-        ["brew", "--prefix", "djbclark/aiuse/aiuse"],
+        ["brew", "upgrade", "frdminc/aiuse/aiuse"],
+        ["brew", "--prefix", "frdminc/aiuse/aiuse"],
         ["/opt/homebrew/opt/aiuse/bin/aiuse", "watch", "--once", "--no-color", "-q"],
         ["/opt/homebrew/opt/aiuse/bin/aiuse", "--version"],
-        ["brew", "test", "djbclark/aiuse/aiuse"],
+        ["brew", "test", "frdminc/aiuse/aiuse"],
     ]
 
 

@@ -4,7 +4,7 @@
 **Status:** **v0.1.0 implemented in-tree** at
 [`docs/shared-quota-semantics/`](shared-quota-semantics/) (schemas, enums,
 formulas, golden fixtures). Design note below remains the rationale.  
-**Implement:** [djbclark/aiuse#9](https://github.com/djbclark/aiuse/issues/9)
+**Implement:** [frdminc/aiuse#9](https://github.com/frdminc/aiuse/issues/9)
 — package + pytest dogfood shipped; peer outreach still optional/last.  
 **Related:** [`competitive-landscape.md`](competitive-landscape.md),
 [`json-contract.md`](json-contract.md), in-tree models in
@@ -59,7 +59,7 @@ PATH-aggregator selection priority, or credential stores. Share **meaning**, not
 | **Decision band labels**             | Ladder vocabulary                 | report bands: error→empty→n/a→slow→mid→use                                              |
 | **Alert kind enum**                  | `burn` \| `conserve` \| `prepaid` | `UseOrLoseAlert.kind`                                                                   |
 | **Cross-check status words**         | Multi-source honesty              | `consistent` \| `warning` \| `unavailable`                                              |
-| **Health / payload path split**      | Loopback honesty                  | shipped [#8](https://github.com/djbclark/aiuse/issues/8) (`health_path` / `probe_url`)  |
+| **Health / payload path split**      | Loopback honesty                  | shipped [#8](https://github.com/frdminc/aiuse/issues/8) (`health_path` / `probe_url`)   |
 | **Golden test vectors**              | Prevent semantic drift            | [`shared-quota-semantics/fixtures/`](shared-quota-semantics/fixtures/) + pytest dogfood |
 
 ### Keep private (product / architecture)
@@ -71,9 +71,9 @@ PATH-aggregator selection priority, or credential stores. Share **meaning**, not
 | LaunchAgent + snapshot learning     | Operator workflow                                                                                                                                                                                                                                                                                                                                                                                              |
 | Priority-ladder **pretty** UX       | Presentation                                                                                                                                                                                                                                                                                                                                                                                                   |
 | MCP / `suggest` CLI / agent API     | Product surface (shipped: suggest + `serve`; MCP stdio optional)                                                                                                                                                                                                                                                                                                                                               |
-| Local runtime probes (Ollama, …)    | Host-specific; optional INFO note only ([#7](https://github.com/djbclark/aiuse/issues/7) done)                                                                                                                                                                                                                                                                                                                 |
+| Local runtime probes (Ollama, …)    | Host-specific; optional INFO note only ([#7](https://github.com/frdminc/aiuse/issues/7) done)                                                                                                                                                                                                                                                                                                                  |
 | Local tool config presence routes   | Host-specific; e.g. aiuse's `omp_models_yml` route advertises a nonblank OpenAI key and sibling `config.yml` (or `config.yaml` only if absent) disabledProviders only; invalid active profiles give no route, automatic `models.yaml` fallback is unobserved; regular-file reads cap at 256 KiB, YAML aliases/merges fail closed, no omp execution or auth validation; project/runtime overlays are unobserved |
-| Ambient menubar companion stack     | Compose with CodexBar/OpenUsage ([#4](https://github.com/djbclark/aiuse/issues/4) done)                                                                                                                                                                                                                                                                                                                        |
+| Ambient menubar companion stack     | Compose with CodexBar/OpenUsage ([#4](https://github.com/frdminc/aiuse/issues/4) done)                                                                                                                                                                                                                                                                                                                         |
 | Deep history BI dashboard           | onWatch-class product (aiuse History is operational, not full BI)                                                                                                                                                                                                                                                                                                                                              |
 
 ### Ideas to **push outward** to Layer 1 tools (issues/docs, not code merge)
@@ -297,7 +297,7 @@ Portable shape for “single winner” without implying a proxy:
 }
 ```
 
-Null suggestion = nothing urgent. Shipped in `aiuse` via [#2](https://github.com/djbclark/aiuse/issues/2)
+Null suggestion = nothing urgent. Shipped in `aiuse` via [#2](https://github.com/frdminc/aiuse/issues/2)
 (`aiuse suggest` / JSON `suggestion`); the **schema** is shared even if routing stays private.
 
 ### 8. Health probe convention (collectors)
@@ -374,16 +374,16 @@ if UI strings differ.
 
 ## Mapping to product issues (all shipped in-tree)
 
-| Issue                                                              | Product work in `aiuse`                      | Shared-spec angle                              | Status         |
-| ------------------------------------------------------------------ | -------------------------------------------- | ---------------------------------------------- | -------------- |
-| [#2 suggest](https://github.com/djbclark/aiuse/issues/2)           | CLI/JSON single winner                       | `suggestion` schema + eligibility rules        | **Done**       |
-| [#3 forecast](https://github.com/djbclark/aiuse/issues/3)          | Louder exhaust/waste UX                      | Pace fields already shareable; copy is private | **Done**       |
-| [#4 ambient companion](https://github.com/djbclark/aiuse/issues/4) | Docs / one-line status                       | **Not shared** — compose Layer 1               | **Done**       |
-| [#5 MCP/loopback](https://github.com/djbclark/aiuse/issues/5)      | `aiuse serve` MVP (MCP stdio optional later) | Optional transport; payload = shared JSON      | **Done (MVP)** |
-| [#6 deeper History](https://github.com/djbclark/aiuse/issues/6)    | Teach from snapshots                         | Learned rate field only; storage private       | **Done**       |
-| [#7 local runtime](https://github.com/djbclark/aiuse/issues/7)     | INFO note when empty                         | Optional enum value; probes private            | **Done**       |
-| [#8 health_path](https://github.com/djbclark/aiuse/issues/8)       | Doctor/config                                | Collector descriptor schema (shareable)        | **Done**       |
-| [#9 shared semantics](https://github.com/djbclark/aiuse/issues/9)  | v0.1 package + pytest dogfood                | This directory                                 | **Done**       |
+| Issue                                                             | Product work in `aiuse`                      | Shared-spec angle                              | Status         |
+| ----------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------- | -------------- |
+| [#2 suggest](https://github.com/frdminc/aiuse/issues/2)           | CLI/JSON single winner                       | `suggestion` schema + eligibility rules        | **Done**       |
+| [#3 forecast](https://github.com/frdminc/aiuse/issues/3)          | Louder exhaust/waste UX                      | Pace fields already shareable; copy is private | **Done**       |
+| [#4 ambient companion](https://github.com/frdminc/aiuse/issues/4) | Docs / one-line status                       | **Not shared** — compose Layer 1               | **Done**       |
+| [#5 MCP/loopback](https://github.com/frdminc/aiuse/issues/5)      | `aiuse serve` MVP (MCP stdio optional later) | Optional transport; payload = shared JSON      | **Done (MVP)** |
+| [#6 deeper History](https://github.com/frdminc/aiuse/issues/6)    | Teach from snapshots                         | Learned rate field only; storage private       | **Done**       |
+| [#7 local runtime](https://github.com/frdminc/aiuse/issues/7)     | INFO note when empty                         | Optional enum value; probes private            | **Done**       |
+| [#8 health_path](https://github.com/frdminc/aiuse/issues/8)       | Doctor/config                                | Collector descriptor schema (shareable)        | **Done**       |
+| [#9 shared semantics](https://github.com/frdminc/aiuse/issues/9)  | v0.1 package + pytest dogfood                | This directory                                 | **Done**       |
 
 ---
 

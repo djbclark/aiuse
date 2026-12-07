@@ -722,7 +722,7 @@ Default `aiuse --json` stdout:
 {
   "schema_version": "1.9",
   "aiuse_version": "5.1.3",   // 1.7: the build that COLLECTED this data (null/absent = unknown)
-  "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
+  "contract_url": "https://github.com/frdminc/aiuse/blob/main/docs/json-contract.md",
   "contract_command": "aiuse schema",
 
   // New in 3.0.12+ for on-disk snapshots:
@@ -790,7 +790,7 @@ operator script reads it). Enriched fields (`state`, `usable_now`,
 {
   "schema_version": "1.9",
   "aiuse_version": "5.1.3",
-  "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
+  "contract_url": "https://github.com/frdminc/aiuse/blob/main/docs/json-contract.md",
   "contract_command": "aiuse schema",
   "alerts": [ ... ],
   "cross_check_warnings": [ ... ],
@@ -1117,7 +1117,7 @@ provider + `--family` for split vendors.
 
 ### `client_limits` — a client is failing although the quota has headroom
 
-Added 2026-10-09 for [#33](https://github.com/djbclark/aiuse/issues/33).
+Added 2026-10-09 for [#33](https://github.com/frdminc/aiuse/issues/33).
 Additive and optional: present only while a limit is active. An account and
 each of its routing entries (`--available`, `snapshot.accounts[]`) may carry:
 

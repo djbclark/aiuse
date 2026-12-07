@@ -64,8 +64,8 @@
           '';
           meta = {
             description = "Aggregate AI subscription/API usage and flag use-it-or-lose-it allotments";
-            homepage = "https://github.com/djbclark/aiuse";
-            changelog = "https://github.com/djbclark/aiuse/blob/v${version}/CHANGELOG.md";
+            homepage = "https://github.com/frdminc/aiuse";
+            changelog = "https://github.com/frdminc/aiuse/blob/v${version}/CHANGELOG.md";
             license = pkgs.lib.licenses.mit;
             mainProgram = "aiuse";
             platforms = pkgs.lib.platforms.unix;

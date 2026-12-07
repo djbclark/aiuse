@@ -571,7 +571,7 @@ def _main_inner(argv: list[str] | None = None) -> int:
             print(local_path.read_text("utf-8"))
             return 0
 
-        url = "https://raw.githubusercontent.com/djbclark/aiuse/main/docs/json-contract.md"
+        url = "https://raw.githubusercontent.com/frdminc/aiuse/main/docs/json-contract.md"
         try:
             import requests
 
@@ -716,7 +716,7 @@ def _main_inner(argv: list[str] | None = None) -> int:
         "schema_version": SCHEMA_VERSION,
         # The build that collected this data (here: this process, which just collected it).
         "aiuse_version": snap_dict.get("aiuse_version"),
-        "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
+        "contract_url": "https://github.com/frdminc/aiuse/blob/main/docs/json-contract.md",
         "contract_command": "aiuse schema",
         "snapshot": snap_dict,
         "alerts": [a.to_dict() for a in alerts],
@@ -757,7 +757,7 @@ def _main_inner(argv: list[str] | None = None) -> int:
                     {
                         "schema_version": SCHEMA_VERSION,
                         "aiuse_version": payload["aiuse_version"],
-                        "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
+                        "contract_url": "https://github.com/frdminc/aiuse/blob/main/docs/json-contract.md",
                         "contract_command": "aiuse schema",
                         "alerts": payload["alerts"],
                         "cross_check_warnings": cross_check_warnings,
@@ -1430,7 +1430,7 @@ def _run_available(args: argparse.Namespace) -> int:
                     # The build that COLLECTED the readings (a cache file keeps its
                     # collector's version); null when the cache was written by 5.1.3 or earlier.
                     "aiuse_version": collected_by,
-                    "contract_url": "https://github.com/djbclark/aiuse/blob/main/docs/json-contract.md",
+                    "contract_url": "https://github.com/frdminc/aiuse/blob/main/docs/json-contract.md",
                     "contract_command": "aiuse schema",
                     "generated_at": utcnow().isoformat(),
                     "source": source,

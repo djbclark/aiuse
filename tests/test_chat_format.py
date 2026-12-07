@@ -1,6 +1,6 @@
 """Tests for the deterministic rich chat-format renderer (``--for-chat``).
 
-Covers the full spec from https://github.com/djbclark/aiuse/issues/29:
+Covers the full spec from https://github.com/frdminc/aiuse/issues/29:
 - Status emoji with severity aggregation (remaining-% × pace)
 - Pace interpretation language
 - Section grouping (subscription / prepaid / long-cycle / action)

@@ -101,7 +101,7 @@ Deferred work lives at the **tail** of
   shipped in **cswap 0.24.0**. aiuse prefers its additive `lastGoodUsage` /
   `lastGoodFetchedAt` / `lastGoodAgeSeconds` fields while retaining cache-file
   hydration when they are absent or malformed, including with older cswap
-  versions. Consumer work is tracked in [aiuse#1](https://github.com/djbclark/aiuse/issues/1).
+  versions. Consumer work is tracked in [aiuse#1](https://github.com/frdminc/aiuse/issues/1).
 - **Step 34 (usage credits):** landed in this repo — cswap `usage.spend` →
   structured `AccountUsage.usage_credits` + pretty report section.
 - **Step 35 (local ccusage burn):** still deferred; not plan quota.

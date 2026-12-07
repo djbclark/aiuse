@@ -9,10 +9,10 @@ to be re-derived, and ends with a concrete test gate. Read Appendix A and
 Appendix B once before starting Phase 1 — they're background all steps rely
 on; the steps themselves don't repeat that context.
 
-**Tracks:** GitHub issues [#19](https://github.com/djbclark/aiuse/issues/19),
-[#20](https://github.com/djbclark/aiuse/issues/20),
-[#21](https://github.com/djbclark/aiuse/issues/21),
-[#22](https://github.com/djbclark/aiuse/issues/22) — one phase per issue
+**Tracks:** GitHub issues [#19](https://github.com/frdminc/aiuse/issues/19),
+[#20](https://github.com/frdminc/aiuse/issues/20),
+[#21](https://github.com/frdminc/aiuse/issues/21),
+[#22](https://github.com/frdminc/aiuse/issues/22) — one phase per issue
 below, in recommended execution order.
 
 **See also:** `docs/shared-quota-semantics/README.md` for the formal
