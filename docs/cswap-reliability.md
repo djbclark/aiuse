@@ -92,6 +92,38 @@ cadence stay owned by cswap / CodexBar / tokscale.
   tokscale with an explicit fallback warning.
 - Discrepancies between cswap and tokscale surface as cross-check warnings.
 
+## Adding another Claude account (worked example: Pro slot 3, 2026-12-05)
+
+1. **Sign in with `cswap login`** (adds the account, the active one stays).
+   It needs a real terminal to take the pasted code: with stdin closed, as under
+   an agent, it printed the OAuth URL and then waited until the timeout.
+   [`cswap-login-pty.py`](cswap-login-pty.py) runs it under a pty:
+   `python3 -I docs/cswap-login-pty.py DIR` writes the URL to `DIR/login.out`
+   and, once `DIR/code.txt` holds the code, types it in (it also answers the
+   terminal's colour and device queries; without that, one run exited early).
+   The operator opens the URL in a **private window**: a browser already signed
+   in to claude.ai reuses that account without asking. The code is `code#state`,
+   single use and tied to that run, so a restarted login needs a new one. Delete
+   `DIR/login.out` and `DIR/code.txt` afterwards.
+2. **CodexBar needs no setup.** `claudeSwapEnabled` already reads cswap:
+   `codexbar cards --provider claude` lists every slot, while
+   `codexbar usage --provider claude` follows only the active slot (aiuse reads
+   cswap directly, so the report is unaffected).
+3. **Price it per account:** `[plans.claude."<email>"] monthly_price = 20` in
+   `config.toml` (the provider-level `[plans.claude]` price applies to every
+   other account). The advisory floor follows the price automatically ($10
+   reserve: 5% on a $200 plan, 20% on a $20 plan). Remove any stale
+   `analysis.lapsed_accounts` entry for a re-added email, or the account shows
+   as `empty`.
+4. **Keep a small account out of auto-rotation:** `cswap auto` switches the
+   global login when the active account nears its threshold, and every default
+   Claude session then runs on the next slot. `cswap disable N` excludes the slot
+   from rotation; `cswap run N` and `cswap switch N` still work.
+5. **Where the plan name shows:** `AccountUsage.plan` (`Pro`, `Ultra`, from
+   cswap's `plan.label`) appears in the snapshot JSON and the report header.
+   `--available` entries do not carry it; they tell accounts apart by `account`
+   and `monthly_price`.
+
 ## Optional follow-ups (parked)
 
 Deferred work lives at the **tail** of
