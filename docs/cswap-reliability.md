@@ -96,7 +96,9 @@ cadence stay owned by cswap / CodexBar / tokscale.
 
 1. **Sign in with `cswap login`** (adds the account, the active one stays).
    It needs a real terminal to take the pasted code: with stdin closed, as under
-   an agent, it printed the OAuth URL and then waited until the timeout.
+   an agent, it printed the OAuth URL and then waited until the timeout
+   ([claude-swap#671](https://github.com/realiti4/claude-swap/issues/671),
+   seen on cswap 1.4.0).
    [`cswap-login-pty.py`](cswap-login-pty.py) runs it under a pty:
    `python3 -I docs/cswap-login-pty.py DIR` writes the URL to `DIR/login.out`
    and, once `DIR/code.txt` holds the code, types it in (it also answers the
