@@ -445,3 +445,31 @@ def test_codex_openai_api_row_shows_expiry_countdown_when_configured():
     rows = _build_matrix_rows([], snap, {})
     by_scope = {row.scope: row for row in rows}
     assert by_scope["api-credits"].note == "↓ 62.55 credits · expires in ~251d 12h"
+
+
+def test_empty_codex_openai_api_row_keeps_expiry_as_note():
+    now = datetime(2026, 12, 8, 12, tzinfo=UTC)
+    codex = AccountUsage(
+        source="codexbar",
+        provider="codex",
+        account="user@example.com",
+        credits_remaining=0.0,
+        windows=[
+            QuotaWindow(
+                label="OpenAI API credits",
+                window_id="codex-api-credits",
+                used_percent=100.0,
+                remaining_percent=0.0,
+                resets_at=datetime(2026, 12, 16, tzinfo=UTC),
+                raw={"credits_remaining": 0.0, "resets_at": "2026-12-16"},
+            ),
+        ],
+    )
+    snap = Snapshot(collected_at=now, accounts=[codex])
+    rows = _build_matrix_rows([], snap, {})
+    row = next(row for row in rows if row.scope == "api-credits")
+    assert not row.clocks
+    assert row.note == "↓ 0 credits · expires in ~7d 12h"
+    assert "* [↓ 0 credits · expires in ~7d 12h]" in _row_line(
+        render_clock_matrix([], snapshot=snap, color=False, width=200), "api-credits"
+    )
