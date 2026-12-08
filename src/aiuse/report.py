@@ -1765,6 +1765,11 @@ def _build_matrix_rows(
             fable_windows: list[QuotaWindow] = []
 
             for window in pool:
+                # An API credit expiry is inventory metadata, not a quota clock.
+                # A depleted balance can report 100% used; keep its expiry in
+                # the note instead of turning it into a WEEK/MONTH cell.
+                if pool_id == "codex_openai_api":
+                    continue
                 used = _used_percent(window)
                 model = claude_model_scope(window.label) if account.provider == "claude" else None
                 if model is not None:
