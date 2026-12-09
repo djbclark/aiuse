@@ -12,12 +12,15 @@ Releases before 3.9.0 are in the
 
 ## [Unreleased]
 
+## [5.10.0] - 2026-12-09
+
 ### Added
 
 - cswap Claude rows now carry the plan name cswap reports for the slot
   (`plan` is `Pro`, `Ultra`, ...), so accounts on different tiers are told apart
   in reports and JSON; price them separately with
-  `[plans.claude."<email>"] monthly_price`.
+  `[plans.claude."<email>"] monthly_price`
+  ([#76](https://github.com/frdminc/aiuse/pull/76)).
 - `api-credits` row (Codex/OpenAI credits) can show a day countdown. CodexBar
   sends a balance and no date, so record one: `[credits.codex] expires_at =
 "2026-12-16"` (the ChatGPT plan renewal day; optionally per account). Once
@@ -25,7 +28,27 @@ Releases before 3.9.0 are in the
   (`repeat_months`, default 1; 0 marks a one-off such as purchased credits,
   which expire 12 months after purchase), so a monthly lapse needs no editing;
   `monthly_day = 16` is a shorthand. The row reads
-  `↓ 62.55 credits · expires in ~11d 8h`; unset keeps `prepaid (no reset)`.
+  `↓ 62.55 credits · expires in ~11d 8h`; unset keeps `prepaid (no reset)`
+  ([#75](https://github.com/frdminc/aiuse/pull/75)).
+- Documented adding a second Claude account in `cswap` (`docs/cswap-reliability.md`
+  and `docs/cswap-login-pty.py` PTY helper, per-account pricing, and disabling
+  auto-rotation) ([#77](https://github.com/frdminc/aiuse/pull/77)).
+
+### Fixed
+
+- Empty Codex/OpenAI `api-credits` rows with a configured `[credits.codex]
+expires_at` now keep their expiry as a credit note (`↓ 0 credits · expires in
+…`) instead of being classified as a quota clock in the matrix
+  ([#79](https://github.com/frdminc/aiuse/pull/79)).
+
+### Changed
+
+- Updated canonical repository, release, Homebrew tap (`frdminc/homebrew-aiuse`),
+  CLI `contract_url`, completion, and live documentation references from
+  `djbclark/aiuse` to `frdminc/aiuse`
+  ([#78](https://github.com/frdminc/aiuse/pull/78)).
+- Ignored stray `error.log` files in `.gitignore`
+  ([#74](https://github.com/frdminc/aiuse/pull/74)).
 
 ## [5.9.2] - 2026-12-02
 
